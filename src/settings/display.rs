@@ -56,7 +56,7 @@ pub fn create() -> gtk::Widget {
     switch_row(&card, "Night light", "", mode != "off", |on| {
         crate::common::background(&crate::common::scripts().join("night-light.sh").to_string_lossy(), &["toggle"]);
         super::notify(if on { "Night light on" } else { "Night light off" });
-        glib::timeout_add_local_once(Duration::from_millis(300), || super::refresh("display"));
+        glib::timeout_add_local_once(Duration::from_millis(300), || super::refresh(super::Page::Display));
     });
     if mode != "off" {
         let when = gtk::DropDown::from_strings(&["Sunset to sunrise", "All the time"]);
@@ -110,7 +110,7 @@ fn screen(page: &gtk::Box, v: &Value, several: bool) {
         let j = name.clone();
         switch_row(&card, "Use this display", "", enabled, move |z| {
             sway_conf::set_choice(&format!("output {j}"), if z { "enable" } else { "disable" }, &["enable", "disable"]);
-            glib::timeout_add_local_once(Duration::from_millis(800), || super::refresh("display"));
+            glib::timeout_add_local_once(Duration::from_millis(800), || super::refresh(super::Page::Display));
         });
         if !builtin && enabled {
             let j = name.clone();
@@ -214,7 +214,7 @@ fn try_out(key: &str, new: &str, original: &str) {
             crate::sway::command(&format!("{k} {p}"));
             super::notify("Went back to the previous settings");
         }
-        glib::timeout_add_local_once(Duration::from_millis(500), || super::refresh("display"));
+        glib::timeout_add_local_once(Duration::from_millis(500), || super::refresh(super::Page::Display));
     });
 }
 

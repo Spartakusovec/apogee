@@ -86,29 +86,62 @@ pub fn flatpak_name(id: &str) -> String {
     }
 }
 
+/// dnf check-update's result: its exit code says it (0 nothing, 100 updates, anything else an error –
+/// e.g. no internet; its output is then empty and would look like “up to date”).
+fn dnf_result(code: Option<i32>, stdout: &str, stderr: &str) -> Result<Vec<Value>, String> {
+    match code {
+        Some(0) | Some(100) => Ok(parse_dnf(stdout)),
+        _ => Err(first_error(stderr).unwrap_or_else(|| "dnf couldn't check for updates".into())),
+    }
+}
+
+/// flatpak update (answered “n”) exits with 1 either way, so its errors are told by stderr.
+fn flatpak_result(stdout: &str, stderr: &str) -> Result<Vec<Value>, String> {
+    match first_error(stderr) {
+        Some(e) => Err(e),
+        None => Ok(parse_flatpak(stdout)),
+    }
+}
+
+/// The first “error:” / “Error:” line, without the prefix.
+fn first_error(stderr: &str) -> Option<String> {
+    stderr.lines().find_map(|l| l.trim().strip_prefix("error:").or_else(|| l.trim().strip_prefix("Error:")).map(|e| e.trim().to_string()))
+}
+
 /// Finds the updates (slow: downloads the package lists, call outside GTK).
 fn detect() -> Value {
-    let dnf = parse_dnf(&command("nice", &["-n", "19", "dnf", "check-update", "-q"]));
+    use std::io::Write;
+    use std::process::Stdio;
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let dnf = crate::common::cmd("nice")
+        .args(["-n", "19", "dnf", "check-update", "-q"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())
+        .and_then(|o| dnf_result(o.status.code(), &text(&o.stdout), &text(&o.stderr)));
     // flatpak update asks before doing anything: answer “n”, read the list
-    let flatpak = {
-        use std::io::Write;
-        use std::process::Stdio;
-        crate::common::cmd("nice")
-            .args(["-n", "19", "flatpak", "update"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .and_then(|mut p| {
-                if let Some(mut input) = p.stdin.take() {
-                    let _ = input.write_all(b"n\n");
-                }
-                p.wait_with_output()
-            })
-            .map(|o| parse_flatpak(&String::from_utf8_lossy(&o.stdout)))
-            .unwrap_or_default()
-    };
-    json!({"time": now(), "dnf": dnf, "flatpak": flatpak})
+    let flatpak = crate::common::cmd("nice")
+        .args(["-n", "19", "flatpak", "update"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .and_then(|mut p| {
+            if let Some(mut input) = p.stdin.take() {
+                let _ = input.write_all(b"n\n");
+            }
+            p.wait_with_output()
+        })
+        .map_err(|e| e.to_string())
+        .and_then(|o| flatpak_result(&text(&o.stdout), &text(&o.stderr)));
+    let errors: Vec<String> = [("System", &dnf), ("Flatpak", &flatpak)].iter().filter_map(|(what, r)| r.as_ref().err().map(|e| format!("{what}: {e}"))).collect();
+    json!({
+        "time": now(),
+        "dnf": dnf.unwrap_or_default(),
+        "flatpak": flatpak.unwrap_or_default(),
+        // shown instead of “up to date” when a check failed
+        "error": errors.join("\n"),
+    })
 }
 
 /// Check right now (button in the popup, after installing); `done` gets the new result.
@@ -118,7 +151,9 @@ pub fn check(done: impl FnOnce(Value) + 'static) {
     }
     in_background(detect, move |v| {
         CHECKING.with(|k| k.set(false));
-        let _ = crate::common::write_atomic(&file(), &v.to_string());
+        if let Err(e) = crate::common::write_atomic(&file(), &v.to_string()) {
+            crate::common::log(&format!("can't save {}: {e}", file().display()));
+        }
         to_panel(&v);
         done(v);
     });
@@ -171,6 +206,19 @@ mod tests {
         );
         assert_eq!(v[1][1], "25.08-extra");
         assert!(parse_flatpak("Looking for updates…\nNothing to do.\n").is_empty());
+    }
+
+    #[test]
+    fn failed_checks_are_not_up_to_date() {
+        assert_eq!(dnf_result(Some(100), include_str!("../tests/fixtures/dnf-check-update.txt"), "").unwrap().len(), 3);
+        assert_eq!(dnf_result(Some(0), "", "").unwrap().len(), 0, "nothing to update");
+        assert_eq!(
+            dnf_result(Some(1), "", "Updating and loading repositories:\nError: Failed to download metadata (baseurl: \"https://…\") for repository \"updates\"\n").unwrap_err(),
+            "Failed to download metadata (baseurl: \"https://…\") for repository \"updates\""
+        );
+        assert_eq!(dnf_result(None, "", "").unwrap_err(), "dnf couldn't check for updates", "killed");
+        assert_eq!(flatpak_result("", "error: Unable to load summary from remote flathub: Could not resolve hostname\n").unwrap_err(), "Unable to load summary from remote flathub: Could not resolve hostname");
+        assert_eq!(flatpak_result(include_str!("../tests/fixtures/flatpak-update.txt"), "").unwrap().len(), 8);
     }
 
     #[test]

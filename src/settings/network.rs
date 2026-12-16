@@ -17,25 +17,25 @@ struct State {
     airplane: bool,
 }
 
-fn load() -> State {
-    let wired = net::devices().into_iter().filter(|d| d.kind == "ethernet").map(|d| (d.name, d.state, d.connection)).collect();
-    let active = net::active_connections();
-    let connections = net::connections();
-    let hotspot = connections.iter().any(|(name, _)| name == "Hotspot" && active.contains(name));
+fn load() -> Result<State, String> {
+    let wired = net::devices()?.into_iter().filter(|d| d.kind == "ethernet").map(|d| (d.name, d.state, d.connection)).collect();
+    let active = net::active_connections()?;
+    let connections = net::connections()?;
+    let hotspot = connections.iter().any(|c| c.name == "Hotspot" && active.contains(&c.name));
     let vpn = connections
         .into_iter()
-        .filter(|(_, kind)| matches!(kind.as_str(), "vpn" | "wireguard"))
-        .map(|(name, kind)| {
-            let on = active.contains(&name);
-            (name, kind, on)
+        .filter(|c| matches!(c.kind.as_str(), "vpn" | "wireguard"))
+        .map(|c| {
+            let on = active.contains(&c.name);
+            (c.name, c.kind, on)
         })
         .collect();
-    State { wired, vpn, hotspot, airplane: net::airplane() }
+    Ok(State { wired, vpn, hotspot, airplane: net::airplane()? })
 }
 
 /// nmcli in the background, then a toast and a page rebuild.
 fn nmcli(args: Vec<String>, done: &'static str) {
-    super::run("network", "nmcli", args, done, "Didn't work", true);
+    super::run(super::Page::Network, "nmcli", args, done, "Didn't work", true);
 }
 
 fn t(s: &str) -> String {
@@ -56,7 +56,12 @@ pub fn create() -> gtk::Widget {
         while let Some(d) = o2.first_child() {
             o2.remove(&d);
         }
-        show(&o2, &st);
+        match st {
+            Ok(st) => show(&o2, &st),
+            Err(e) => {
+                add_row(&group(&o2, "", ""), "\u{f071}", "Couldn't read the network settings", &e, None);
+            }
+        }
     });
     s.upcast()
 }
@@ -138,7 +143,7 @@ fn show(s: &gtk::Box, st: &State) {
             let h = password.text().to_string();
             if h.chars().count() < 8 {
                 super::notify("The password needs at least 8 characters");
-                super::refresh("network");
+                super::refresh(super::Page::Network);
                 return;
             }
             nmcli(vec![t("dev"), t("wifi"), t("hotspot"), t("ssid"), name.text().to_string(), t("password"), h], "Hotspot on");

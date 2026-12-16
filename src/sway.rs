@@ -67,7 +67,7 @@ pub fn watch() {
                     // a window is being dragged (patched Sway, at most 10× a second): the dock checks whether it's in the way
                     Event::Tick(t) if t.payload == "window-drag" => crate::dock::notify(),
                     Event::Tick(t) if t.payload == "window-menu" => {
-                        gtk::glib::MainContext::default().invoke(|| crate::popups::toggle("window"));
+                        gtk::glib::MainContext::default().invoke(|| crate::popups::toggle(crate::popups::Kind::Window));
                     }
                     _ => {}
                 }
@@ -350,9 +350,15 @@ pub fn windows() -> Vec<Window> {
     result
 }
 
+/// Sends a command to Sway; what Sway refuses goes to the error log.
 pub fn command(command: &str) {
-    if let Ok(mut c) = Connection::new() {
-        let _ = c.run_command(command);
+    match Connection::new().map(|mut c| c.run_command(command)) {
+        Ok(Ok(outcomes)) => {
+            for e in outcomes.into_iter().filter_map(Result::err) {
+                crate::common::log(&format!("Sway refused “{command}”: {e}"));
+            }
+        }
+        Ok(Err(e)) | Err(e) => crate::common::log(&format!("can't send “{command}” to Sway: {e}")),
     }
 }
 

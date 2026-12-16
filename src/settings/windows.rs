@@ -34,7 +34,7 @@ pub fn create() -> gtk::Widget {
         action_row(&card, if value == tiling { "\u{f00c}" } else { icon }, name, description, "", move || {
             crate::sway::change_default_tiling(value);
             super::notify(if value { "Workspaces are tiled" } else { "Windows float" });
-            glib::timeout_add_local_once(Duration::from_millis(200), || super::refresh("windows"));
+            glib::timeout_add_local_once(Duration::from_millis(200), || super::refresh(super::Page::Windows));
         });
     }
 

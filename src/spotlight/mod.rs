@@ -299,7 +299,10 @@ fn show_in_folder(path: &Path) {
 fn open(path: &Path) {
     let uri = gio::File::for_path(path).uri();
     let context = gtk::gdk::Display::default().map(|d| d.app_launch_context());
-    let _ = gio::AppInfo::launch_default_for_uri(&uri, context.as_ref());
+    if let Err(e) = gio::AppInfo::launch_default_for_uri(&uri, context.as_ref()) {
+        crate::common::log(&format!("can't open {uri}: {}", e.message()));
+        crate::common::background("notify-send", &["-i", "dialog-error", "Couldn't open the file", e.message()]);
+    }
 }
 
 fn copy(text: &str) {
@@ -561,8 +564,7 @@ impl Spotlight {
                 if let Some(id) = a2.id() {
                     write_usage(&id);
                 }
-                let context = gtk::gdk::Display::default().map(|d| d.app_launch_context());
-                let _ = a2.launch(&[], context.as_ref());
+                crate::common::launch_app(&a2);
             }));
         }
 

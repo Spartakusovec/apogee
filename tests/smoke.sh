@@ -70,29 +70,113 @@ export WAYLAND_DISPLAY=$(ls "$RT" | grep -E '^wayland-[0-9]+$' | head -1)
 [ -n "$SWAYSOCK" ] && [ -n "$WAYLAND_DISPLAY" ] || { echo "  FAIL test Sway did not start"; tail -5 "$T/sway.log"; exit 1; }
 unset DISPLAY
 
+# accessibility bus: the test reads what the windows show through it (tools/a11y-text.py); its
+# registry is normally started by systemd, which this isolated session doesn't have
+/usr/libexec/at-spi-bus-launcher --launch-immediately > "$T/atspi.log" 2>&1 &
+ATSPIPID=$!
+for _ in $(seq 50); do
+    A11Y=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress 2>/dev/null | sed -E "s/^\('(.*)',\)$/\1/")
+    [ -n "$A11Y" ] && break; sleep 0.1
+done
+AT_SPI_BUS_ADDRESS=$A11Y /usr/libexec/at-spi2-registryd > "$T/registryd.log" 2>&1 &
+REGISTRYPID=$!
+
 APOGEE_AGENT_TEST=1 "$DAEMON" > "$T/apogee.log" 2>&1 &
 HPID=$!
 for _ in $(seq 100); do [ -S "$RT/apogee.sock" ] && break; sleep 0.1; done
 send() { python3 -I -c "import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.send((' '.join(sys.argv[2:])+'\n').encode())" "$RT/apogee.sock" "$@"; }
 shot() { timeout 10 grim ${2:+-g "$2"} "$OUT/$1.png" 2>/dev/null; }
 has_window() { swaymsg -t get_tree | grep -q "\"app_id\": \"$1\""; }
+# What Apogee's windows show (labels, buttons), read like a screen reader would.
+texts() { timeout 15 python3 -I "$SRC/tests/tools/a11y-text.py" 2>/dev/null; }
+# check <what> [text…]: the open window shows each text and no error (“Couldn't …”); waits up to
+# 6 s while it still says it's loading
+ERRORS="Couldn't|didn't answer|The last check failed|No polkit"
+check() {
+    local what=$1 t i; shift
+    for i in 1 2 3 4 5 6; do
+        t=$(texts)
+        grep -qE "Loading|Looking for" <<<"$t" || break
+        sleep 1
+    done
+    if [ -z "$t" ]; then echo "  FAIL $what: no text could be read"; return; fi
+    if grep -qE "$ERRORS" <<<"$t"; then echo "  FAIL $what shows an error: $(grep -m1 -E "$ERRORS" <<<"$t")"; return; fi
+    for w in "$@"; do
+        grep -qF -- "$w" <<<"$t" || { echo "  FAIL $what: “$w” missing"; return; }
+    done
+    echo "  ok    $what${*:+ (}$(printf '%s, ' "$@" | sed 's/, $//')${*:+)}"
+}
+# expect_error <what> <text>: the window says what is wrong (here: no PipeWire in the isolated session,
+# so sound must show “didn't answer” instead of empty sliders)
+expect_error() {
+    local t; t=$(texts)
+    if grep -qF -- "$2" <<<"$t"; then echo "  ok    $1 says “$2”"; else echo "  FAIL $1 doesn't say “$2”"; fi
+}
+# this computer has…
+has_battery() { grep -qs Battery /sys/class/power_supply/*/type; }
+wifi_connected() { [ "$(gdbus call --system --dest org.freedesktop.NetworkManager --object-path /org/freedesktop/NetworkManager --method org.freedesktop.DBus.Properties.Get org.freedesktop.NetworkManager PrimaryConnectionType 2>/dev/null)" = "(<'802-11-wireless'>,)" ]; }
 if [ -S "$RT/apogee.sock" ]; then echo "  ok    daemon started"; else echo "  FAIL daemon did not start"; exit 1; fi
 sleep 4
 shot panel "0,0 1920x50"
 
-echo "== Settings pages"
-for s in wifi network bluetooth sound display keyboard power appearance panel windows notifications shortcuts apps time users storage updates about; do
+echo "== Settings pages (what each shows)"
+# page and the texts it must show (besides no error)
+pages=(
+    "wifi|Connected network|Saved networks"
+    "network|Airplane mode|Wired"
+    "bluetooth|Headphones, speakers, mice and keyboards"
+    "display|Night light"
+    "keyboard|Keyboard layouts|Typing"
+    "power|Power mode"
+    "appearance|Look|Pointer"
+    "panel|Pinned apps"
+    "windows|Moving and snapping"
+    "notifications"
+    "shortcuts|Super"
+    "apps|Default apps|Start after login"
+    "time|Formats"
+    "users|Your account"
+    "storage|What uses the space|Free up space"
+    "updates|Apps and system|Last checked"
+    "about|Processor|Memory|Linux kernel"
+)
+for p in "${pages[@]}"; do
+    IFS='|' read -r s expected <<<"$p"
+    IFS='|' read -r -a expected <<<"$expected"
+    case $s in
+        wifi) wifi_connected && expected+=("Signal") ;;
+        power) has_battery && expected+=("Battery health") ;;
+    esac
     send settings "$s"; sleep 1.5
-    if has_window apogee-settings; then echo "  ok    settings $s"; else echo "  FAIL settings $s: no window"; fi
+    if has_window apogee-settings; then check "settings $s" "${expected[@]}"; else echo "  FAIL settings $s: no window"; fi
     shot "settings-$s"
 done
+# the isolated session has no sound server (PipeWire runs in the real session only)
+send settings sound; sleep 2; expect_error "settings sound" "Couldn't read the sound settings"; shot settings-sound
 swaymsg '[app_id=apogee-settings] kill' >/dev/null; sleep 1
 
-echo "== Popups"
-for p in calendar weather sound brightness wifi bluetooth battery notifications updates power wallpapers; do
-    send "$p"; sleep 1.2; shot "popup-$p"; send "$p"; sleep 0.4
+echo "== Popups (what each shows)"
+popups=(
+    "calendar|Open the Calendar app"
+    "weather"
+    "brightness|Night light"
+    "wifi|Wi-Fi settings…"
+    "bluetooth|Bluetooth settings…"
+    "battery|Power settings…"
+    "notifications|Do Not Disturb"
+    "updates|Check now"
+    "power"
+    "wallpapers"
+)
+for p in "${popups[@]}"; do
+    IFS='|' read -r name expected <<<"$p"
+    IFS='|' read -r -a expected <<<"$expected"
+    [ "$name" = wifi ] && wifi_connected && expected+=("%")
+    send "$name"; sleep 1.2
+    check "popup $name" "${expected[@]}"
+    shot "popup-$name"; send "$name"; sleep 0.4
 done
-echo "  ok    popups opened (see tests/out/popup-*.png)"
+send sound; sleep 1.2; expect_error "popup sound" "The sound server (PipeWire) didn't answer"; shot popup-sound; send sound; sleep 0.4
 # click on the clock: the calendar under it
 "$T/vpointer" 960 24 click; sleep 1.5; shot popup-click-clock "460,0 1000x600"; "$T/vpointer" 960 24 click; sleep 0.5
 echo "  ok    click on the clock (tests/out/popup-click-clock.png)"
@@ -197,11 +281,11 @@ for c in "maximize toggle" "snap left" "minimize"; do
     out=$(swaymsg "$c" 2>&1)
     if [[ "$out" == *nknown* ]]; then echo "  info  '$c' is unknown to this Sway"; else echo "  info  '$c' is known"; fi
 done
-kill "$HPID" 2>/dev/null; kill "$SWAYPID" 2>/dev/null; wait 2>/dev/null
+kill "$HPID" 2>/dev/null; kill "$REGISTRYPID" "$ATSPIPID" 2>/dev/null; kill "$SWAYPID" 2>/dev/null; wait 2>/dev/null
 INSIDE
 export T RT H OUT DAEMON SWAY PATCHED SRC MEASURE_RUNS=${MEASURE_RUNS:-}
 # services the bus starts by itself (portals, gvfs, dconf) also get only the test folders
-env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK -u I3SOCK XDG_RUNTIME_DIR="$RT" HOME="$H" GTK_A11Y=none \
+env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK -u I3SOCK XDG_RUNTIME_DIR="$RT" HOME="$H" \
     dbus-run-session -- bash "$T/inside.sh" 2>/dev/null | tee "$T/result.txt"
 failures=$(grep -c "FAIL" "$T/result.txt")
 

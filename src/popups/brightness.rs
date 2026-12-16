@@ -31,7 +31,9 @@ pub fn save(key: &str, value: &str) {
         .map(String::from)
         .collect();
     rows.push(format!("{key}={value}"));
-    let _ = write_atomic(&file(), &(rows.join("\n") + "\n"));
+    if let Err(e) = write_atomic(&file(), &(rows.join("\n") + "\n")) {
+        log(&format!("can't save {}: {e}", file().display()));
+    }
     background(&scripts().join("night-light.sh").to_string_lossy(), &[]);
 }
 

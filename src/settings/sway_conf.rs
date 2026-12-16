@@ -52,7 +52,8 @@ pub fn value(key: &str) -> Option<String> {
 pub fn save(key: &str, value: &str) {
     let text = with_value(&std::fs::read_to_string(file()).unwrap_or_default(), key, value);
     if let Err(e) = crate::common::write_atomic(&file(), &text) {
-        eprintln!("apogee: can't save {}: {e}", file().display());
+        crate::common::log(&format!("can't save {}: {e}", file().display()));
+        crate::common::background("notify-send", &["-i", "dialog-error", "Couldn't save the setting", &e.to_string()]);
     }
 }
 
@@ -60,7 +61,8 @@ pub fn save(key: &str, value: &str) {
 pub fn set_choice(prefix: &str, value: &str, choices: &[&str]) {
     let text = with_choice(&std::fs::read_to_string(file()).unwrap_or_default(), prefix, value, choices);
     if let Err(e) = crate::common::write_atomic(&file(), &text) {
-        eprintln!("apogee: can't save {}: {e}", file().display());
+        crate::common::log(&format!("can't save {}: {e}", file().display()));
+        crate::common::background("notify-send", &["-i", "dialog-error", "Couldn't save the setting", &e.to_string()]);
     }
     crate::sway::command(&format!("{prefix} {value}"));
 }

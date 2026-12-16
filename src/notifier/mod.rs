@@ -117,7 +117,9 @@ fn load_history() -> Vec<Notification> {
 
 fn save_history() {
     let v: Vec<Value> = HISTORY.with(|h| h.borrow().iter().map(to_json).collect());
-    let _ = crate::common::write_atomic(&file_history(), &Value::Array(v).to_string());
+    if let Err(e) = crate::common::write_atomic(&file_history(), &Value::Array(v).to_string()) {
+        crate::common::log(&format!("can't save the notification history: {e}"));
+    }
 }
 
 /// A notification in the shape the popup under the bell reads.
@@ -183,7 +185,7 @@ fn watch_dnd_time() {
         let inside = if from <= to_ { m >= from && m < to_ } else { m >= from || m < to_ };
         if WAS.with(|b| b.get()) != Some(inside) {
             if WAS.with(|b| b.get()).is_some() || inside {
-                crate::popups::command("dnd", if inside { "on" } else { "off" });
+                crate::popups::set_dnd(Some(inside));
             }
             WAS.with(|b| b.set(Some(inside)));
         }
@@ -255,7 +257,7 @@ pub fn start() {
     }
     // only an id (nothing to drop): the name stays owned for the daemon's whole life
     gio::bus_own_name_on_connection(&s, NAME, gio::BusNameOwnerFlags::ALLOW_REPLACEMENT | gio::BusNameOwnerFlags::REPLACE, |_, _| {}, |_, _| {});
-    crate::popups::command("notifications-changed", "");
+    crate::popups::refresh_bell();
 }
 
 /// Image from the image-data hint (iiibiiay) → PNG in the cache, returns the path.
@@ -339,6 +341,6 @@ fn accept(p: &Variant, _sender: &str) -> u32 {
     if (!dnd() && !muted(&n.apps)) || urgency == 2 {
         bubbles::show(&n);
     }
-    crate::popups::command("notifications-changed", "");
+    crate::popups::refresh_bell();
     id
 }

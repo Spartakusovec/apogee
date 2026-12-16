@@ -92,15 +92,14 @@ pub fn screenshot(mode: &str, delay: u64, modify: bool) {
             background("notify-send", &["-i", "dialog-error", "Screenshot failed"]);
             return;
         }
-        if let Ok(f) = std::fs::File::open(&file) {
-            let _ = Command::new("wl-copy").args(["--type", "image/png"]).stdin(f).status();
-        }
+        let copied = std::fs::File::open(&file).is_ok_and(|f| Command::new("wl-copy").args(["--type", "image/png"]).stdin(f).status().is_ok_and(|s| s.success()));
         let path = file.to_string_lossy().to_string();
         if modify {
             background("swappy", &["-f", &path]);
         }
         // a click on the notification opens the editor (notify-send waits until the notification disappears)
-        let action = command("notify-send", &["-i", &path, "-A", "default=Edit", "Screenshot saved", &format!("Copied to clipboard. Click to edit.\n{path}")]);
+        let text = if copied { format!("Copied to clipboard. Click to edit.\n{path}") } else { format!("Click to edit.\n{path}") };
+        let action = command("notify-send", &["-i", &path, "-A", "default=Edit", "Screenshot saved", &text]);
         if action == "default" {
             background("swappy", &["-f", &path]);
         }

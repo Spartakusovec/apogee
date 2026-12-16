@@ -25,7 +25,7 @@ fn timedatectl() -> HashMap<String, String> {
 /// A system command in the background (polkit asks for the password), then a toast and a rebuild.
 fn start(program: &'static str, args: Vec<String>, done: &'static str) {
     super::notify("Waiting for your password…");
-    super::run("time", program, args, done, "Not changed", false);
+    super::run(super::Page::Time, program, args, done, "Not changed", false);
 }
 
 pub fn create() -> gtk::Widget {
@@ -101,7 +101,7 @@ pub fn create() -> gtk::Widget {
                             // night light reads the location when it starts again
                             crate::popups::brightness::save("location", &format!("{width:.3},{length:.3}"));
                             super::notify(&format!("Location: {n}"));
-                            super::refresh("time");
+                            super::refresh(super::Page::Time);
                         });
                     }
                 },

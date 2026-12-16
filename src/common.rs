@@ -42,10 +42,11 @@ pub fn save_settings(key: &str, value: serde_json::Value) {
     if broken {
         // a file that isn't valid JSON (edited by hand?) is kept aside, not silently replaced
         let _ = std::fs::copy(&file, file.with_extension("json.broken"));
-        eprintln!("apogee: {} was not valid JSON, kept as settings.json.broken", file.display());
+        log(&format!("{} was not valid JSON, kept as settings.json.broken", file.display()));
     }
     if let Err(e) = write_atomic(&file, &new) {
-        eprintln!("apogee: can't save {}: {e}", file.display());
+        log(&format!("can't save {}: {e}", file.display()));
+        background("notify-send", &["-i", "dialog-error", "Couldn't save the setting", &e.to_string()]);
     }
 }
 
@@ -110,49 +111,14 @@ pub fn current(commands: &[(&str, &[&str])]) -> Vec<String> {
         .collect()
 }
 
-/// A property over D-Bus (system or session bus): faster than running nmcli,
-/// bluetoothctl and friends.
+/// A property over D-Bus (system or session bus), None when it can't be read.
 pub fn dbus_property(system: bool, target: &str, path: &str, interface: &str, name: &str) -> Option<glib::Variant> {
-    let typ = if system { gtk::gio::BusType::System } else { gtk::gio::BusType::Session };
-    let bus = gtk::gio::bus_get_sync(typ, gtk::gio::Cancellable::NONE).ok()?;
-    let v = bus
-        .call_sync(
-            Some(target),
-            path,
-            "org.freedesktop.DBus.Properties",
-            "Get",
-            Some(&(interface, name).to_variant()),
-            None,
-            gtk::gio::DBusCallFlags::NONE,
-            500,
-            gtk::gio::Cancellable::NONE,
-        )
-        .ok()?;
-    v.get::<(glib::Variant,)>().map(|(v,)| v)
+    crate::dbus::get(system, target, path, interface, name).ok()
 }
 
 /// All properties of an interface over D-Bus (empty when that fails).
-pub fn dbus_all(system: bool, target: &str, path: &str, interface: &str) -> std::collections::HashMap<String, glib::Variant> {
-    let typ = if system { gtk::gio::BusType::System } else { gtk::gio::BusType::Session };
-    gtk::gio::bus_get_sync(typ, gtk::gio::Cancellable::NONE)
-        .ok()
-        .and_then(|s| {
-            s.call_sync(
-                Some(target),
-                path,
-                "org.freedesktop.DBus.Properties",
-                "GetAll",
-                Some(&(interface,).to_variant()),
-                None,
-                gtk::gio::DBusCallFlags::NONE,
-                500,
-                gtk::gio::Cancellable::NONE,
-            )
-            .ok()
-        })
-        .and_then(|v| v.get::<(std::collections::HashMap<String, glib::Variant>,)>())
-        .map(|(m,)| m)
-        .unwrap_or_default()
+pub fn dbus_all(system: bool, target: &str, path: &str, interface: &str) -> crate::dbus::Props {
+    crate::dbus::get_all(system, target, path, interface).unwrap_or_default()
 }
 
 /// Battery from UPower (it tracks it anyway; reading /sys/class/power_supply takes up to 70 ms).
@@ -179,22 +145,8 @@ pub fn battery_path() -> Option<String> {
     if let Some(p) = PATH.get() {
         return Some(p.clone());
     }
-    let bus = gtk::gio::bus_get_sync(gtk::gio::BusType::System, gtk::gio::Cancellable::NONE).ok()?;
-    let devices = bus
-        .call_sync(
-            Some("org.freedesktop.UPower"),
-            "/org/freedesktop/UPower",
-            "org.freedesktop.UPower",
-            "EnumerateDevices",
-            None,
-            None,
-            gtk::gio::DBusCallFlags::NONE,
-            500,
-            gtk::gio::Cancellable::NONE,
-        )
-        .ok()?;
-    let (paths,) = devices.get::<(Vec<glib::variant::ObjectPath>,)>()?;
-    let path = paths.into_iter().map(|p| p.as_str().to_string()).find(|p| {
+    let devices = crate::dbus::call(true, "org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower", "EnumerateDevices", None, 500).ok()?;
+    let path = crate::dbus::paths(&devices).into_iter().find(|p| {
         let m = dbus_all(true, "org.freedesktop.UPower", p, "org.freedesktop.UPower.Device");
         // Type 2 = battery; PowerSupply = it powers the computer
         m.get("Type").and_then(|v| v.get::<u32>()) == Some(2) && m.get("PowerSupply").and_then(|v| v.get::<bool>()) == Some(true)
@@ -261,7 +213,7 @@ pub fn wifi_enabled() -> bool {
 
 /// Is Bluetooth on (bluez)?
 pub fn bluetooth_enabled() -> bool {
-    dbus_property(true, "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1", "Powered").and_then(|v| v.get::<bool>()).unwrap_or(false)
+    crate::bluetooth::powered()
 }
 
 /// Power mode (power-saver, balanced, performance) through the power-profiles interface (tuned).
@@ -276,6 +228,27 @@ pub fn night_mode() -> bool {
     std::fs::read_to_string(home().join(".config/sway/night-light.conf"))
         .map(|t| t.lines().any(|r| r.starts_with("mode=") && r != "mode=off"))
         .unwrap_or(false)
+}
+
+/// Writes a problem to ~/.cache/apogee/errors.log (with the time) and stderr: for failures nobody
+/// would otherwise see (a cache that couldn't be saved, a Sway command Sway refused…).
+pub fn log(message: &str) {
+    use std::io::Write;
+    eprintln!("apogee: {message}");
+    let file = home().join(".cache/apogee/errors.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(f, "{} {message}", chrono::Local::now().format("%F %T"));
+    }
+}
+
+/// Starts an app (dock, app grid, Spotlight); if it can't start, a notification says why.
+pub fn launch_app(app: &gtk::gio::AppInfo) {
+    let context = gtk::gdk::Display::default().map(|d| d.app_launch_context());
+    if let Err(e) = app.launch(&[], context.as_ref()) {
+        let name = app.display_name();
+        log(&format!("can't start {name}: {}", e.message()));
+        background("notify-send", &["-i", "dialog-error", &format!("Couldn't open {name}"), e.message()]);
+    }
 }
 
 /// Runs a command in the background and doesn't wait for it.
@@ -595,7 +568,7 @@ pub fn link(o: &Rc<Popup>, text: &str, program: &'static str, args: &'static [&'
 }
 
 /// A link from a popup to a page of the Settings app (closes the popup).
-pub fn link_settings(o: &Rc<Popup>, text: &str, page: &'static str) -> gtk::Button {
+pub fn link_settings(o: &Rc<Popup>, text: &str, page: crate::settings::Page) -> gtk::Button {
     let b = gtk::Button::with_label(text);
     b.add_css_class("link");
     b.set_halign(gtk::Align::Start);
@@ -604,7 +577,7 @@ pub fn link_settings(o: &Rc<Popup>, text: &str, page: &'static str) -> gtk::Butt
         if let Some(o) = weak.upgrade() {
             o.close();
         }
-        glib::idle_add_local_once(move || crate::settings::open(page));
+        glib::idle_add_local_once(move || crate::settings::open_page(page));
     });
     b
 }

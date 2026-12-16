@@ -108,15 +108,16 @@ MEASURE_RUNS=20 bash tests/smoke.sh --no-build  # also measure how fast popups o
 
 The smoke test runs everything isolated: a headless Sway, the daemon, a private D-Bus session
 bus and a copy of the config, all in a temporary `XDG_RUNTIME_DIR` and `HOME`. Your real session
-is never touched. It opens every Settings page and popup and clicks the bar with a virtual
-pointer. It answers a Wi-Fi password request with a virtual keyboard and checks the reply and
+is never touched. It opens every Settings page and popup and reads what each shows through the
+accessibility interface (AT-SPI, like a screen reader): the expected texts must be there and no
+error (“Couldn't …”). It clicks the bar with a virtual pointer. It answers a Wi-Fi password request with a virtual keyboard and checks the reply and
 the dialog position. At the end it checks for crashes. Screenshots land in `tests/out/`.
 
-The unit tests cover what Apogee reads from other programs (`nmcli`, `bluetoothctl`, `dnf`,
-`flatpak`, `wpctl`, `localectl`, `df`), checked against real output saved in `tests/fixtures/`
-(network and device names anonymised), and the code that rewrites config files
-(`settings.json`, the Sway `settings.conf`). When Fedora changes a program's output, add the new
-output as a fixture and the test shows what broke.
+The unit tests cover what Apogee reads from other programs (`dnf`, `flatpak`, `wpctl`,
+`localectl`, `df`), checked against real output saved in `tests/fixtures/`, how it turns
+NetworkManager's and BlueZ's D-Bus data into networks and devices, and the code that rewrites
+config files (`settings.json`, the Sway `settings.conf`). When Fedora changes a program's output,
+add the new output as a fixture and the test shows what broke.
 
 ## Requirements and limits
 
@@ -166,11 +167,11 @@ and Spotlight, and Czech unit names in the converter, so Czech queries work too.
 | `src/network_secrets.rs` | NetworkManager secret agent (Wi-Fi password prompts) |
 | `src/switcher.rs`, `src/osd.rs` | Alt+Tab switcher, volume / brightness indicator |
 | `src/sway.rs`, `src/style.rs`, `src/common.rs` | Sway IPC, theme CSS, shared helpers |
-| `src/net.rs`, `src/bluetooth.rs` | what Apogee reads from NetworkManager (nmcli) and bluetoothctl, shared by the popups and Settings |
+| `src/net.rs`, `src/bluetooth.rs`, `src/dbus.rs` | NetworkManager and BlueZ over D-Bus, shared by the popups and Settings |
 | `src/music.rs`, `src/recording.rs`, `src/updates.rs`, `src/updater.rs`, `src/pomodoro.rs` | MPRIS, screenshots and recording, update checks and the System update window, Pomodoro |
 | `extras/` | theme generator, `set-wallpaper` and Sway scripts |
 | `sway-patch/` | the Sway patch for title bar buttons, maximize, snapping and minimize, with Fedora automation |
-| `tests/` | smoke test, virtual input tools and `fixtures/` (real command output for the unit tests) |
+| `tests/` | smoke test, virtual input tools, `tools/a11y-text.py` (reads the windows' text) and `fixtures/` (real command output for the unit tests) |
 | `docs/settings-design.md` | design notes for the Settings app |
 
 ## Licence

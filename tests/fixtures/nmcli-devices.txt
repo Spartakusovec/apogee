@@ -1,4 +1,0 @@
-wlp3s0:wifi:connected:Home
-lo:loopback:connected (externally):lo
-p2p-dev-wlp3s0:wifi-p2p:disconnected:
-enp4s0:ethernet:unavailable:

@@ -63,17 +63,17 @@ pub fn fill(o: &Rc<Popup>) {
     let wifi_enabled = wifi_enabled();
     let bt_enabled = bluetooth_enabled();
     let saver = mode_power() == "power-saver";
-    let open = |kind: &'static str| move || {
+    let open = |kind: super::Kind| move || {
         glib::idle_add_local_once(move || crate::popups::toggle(kind));
     };
     let buttons: Vec<QuickButton> = vec![
-        ("\u{f1eb}", "Wi-Fi", Box::new(open("wifi")), wifi_enabled),
-        ("\u{f293}", "Bluetooth", Box::new(open("bluetooth")), bt_enabled),
+        ("\u{f1eb}", "Wi-Fi", Box::new(open(super::Kind::Wifi)), wifi_enabled),
+        ("\u{f293}", "Bluetooth", Box::new(open(super::Kind::Bluetooth)), bt_enabled),
         ("\u{f186}", "Night light", Box::new(|| background(&scripts().join("night-light.sh").to_string_lossy(), &["toggle"])), night_enabled),
-        ("\u{f06c}", "Battery and power mode", Box::new(open("battery")), saver),
-        ("\u{f030}", "Screenshot", Box::new(open("screenshot")), false),
-        ("\u{f03d}", "Screen recording", Box::new(open("recording")), crate::recording::recording()),
-        ("\u{f03e}", "Wallpaper", Box::new(open("wallpapers")), false),
+        ("\u{f06c}", "Battery and power mode", Box::new(open(super::Kind::Battery)), saver),
+        ("\u{f030}", "Screenshot", Box::new(open(super::Kind::Screenshot)), false),
+        ("\u{f03d}", "Screen recording", Box::new(open(super::Kind::Recording)), crate::recording::recording()),
+        ("\u{f03e}", "Wallpaper", Box::new(open(super::Kind::Wallpapers)), false),
         ("\u{f023}", "Lock", Box::new(|| {
             crate::popups::close();
             background("gtklock", &["-d"]);
@@ -106,7 +106,7 @@ pub fn fill(o: &Rc<Popup>) {
     row.append(&icon("\u{f1f6}", "icon"));
     let texts = gtk::Box::new(gtk::Orientation::Vertical, 0);
     texts.set_hexpand(true);
-    texts.append(&label("To Not Disturb", &[]));
+    texts.append(&label("Do Not Disturb", &[]));
     texts.append(&label("Notifications stay quiet, critical ones still show", &["dim"]));
     row.append(&texts);
     let sw = gtk::Switch::new();
@@ -129,7 +129,7 @@ pub fn fill(o: &Rc<Popup>) {
         format!("{count} available")
     };
     o.panel.append(&crate::common::row("\u{f019}", "Updates", &state_updates, count > 0, || {
-        glib::idle_add_local_once(|| crate::popups::toggle("updates"));
+        glib::idle_add_local_once(|| crate::popups::toggle(super::Kind::Updates));
     }));
     o.panel.append(&separator());
 

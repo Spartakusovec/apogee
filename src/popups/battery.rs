@@ -126,5 +126,5 @@ pub fn fill(o: &Rc<Popup>) {
         o.panel.append(&label("Saver turns on by itself at 15 %", &["dim"]));
     }
     o.panel.append(&separator());
-    o.panel.append(&link_settings(o, "Power settings…", "power"));
+    o.panel.append(&link_settings(o, "Power settings…", crate::settings::Page::Power));
 }

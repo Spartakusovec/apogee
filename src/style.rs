@@ -83,7 +83,7 @@ window.apogee {{ background: transparent; }}
 #panel .giant {{ font-size: 44px; font-weight: 300; }}
 #panel .weather-icon {{ font-family: "Font Awesome 6 Free"; font-size: 34px; color: {accent2}; }}
 #panel .small-icon {{ font-family: "Font Awesome 6 Free"; font-size: 15px; color: {accent2}; }}
-#panel .dest {{ color: {accent}; font-size: 11px; }}
+#panel .rain {{ color: {accent}; font-size: 11px; }}
 #panel levelbar trough {{ background: {mantle}; border-radius: 8px; min-height: 10px; border: none; padding: 0; }}
 #panel levelbar block.filled {{ background: {accent}; border-radius: 8px; border: none; }}
 #panel levelbar block.empty {{ background: transparent; border: none; }}

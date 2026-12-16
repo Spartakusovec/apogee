@@ -24,7 +24,7 @@ fn accounts(method: &'static str, value: String, done: &'static str) {
         },
         move |ok| {
             super::notify(if ok { done } else { "Not changed" });
-            super::refresh("user");
+            super::refresh(super::Page::User);
         },
     );
 }

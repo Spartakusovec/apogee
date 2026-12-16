@@ -28,37 +28,90 @@ mod wifi_details;
 mod shortcuts;
 mod sound;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::glib;
 use gtk::prelude::*;
 
-/// page: id (for `apogee settings <id>`), name, icon (Font Awesome), search words
-const PAGES: &[(&str, &str, &str, &str)] = &[
-    ("wifi", "Wi-Fi", "\u{f1eb}", "wifi wi-fi wireless network internet password hidden airplane sit heslo"),
-    ("network", "Network", "\u{f6ff}", "network wired ethernet cable vpn wireguard openvpn hotspot share internet airplane flight sit kabel letadlo"),
-    ("bluetooth", "Bluetooth", "\u{f293}", "bluetooth headphones headset speaker mouse keyboard pair devices sluchatka"),
-    ("sound", "Sound", "\u{f028}", "sound audio volume speakers headphones microphone output input apps mute zvuk hlasitost mikrofon"),
-    ("display", "Display", "\u{f108}", "display screen brightness night light warm scale size resolution jas displej obrazovka nocni"),
-    ("input", "Keyboard & Touchpad", "\u{f11c}", "keyboard touchpad mouse layout czech english language typing repeat numlock tap click drag scroll natural speed pointer gestures klavesnice mys"),
-    ("power", "Power & Battery", "\u{f240}", "power battery saver balanced performance health conservation charge charging screen lock dim idle sleep blank baterie napajeni zamknout"),
-    ("appearance", "Appearance", "\u{f53f}", "appearance wallpaper background colors theme text size font buttons tapeta pozadi barvy vzhled pismo"),
-    ("panel_dock", "Panel & Dock", "\u{f2d0}", "panel bar top clock date seconds 12-hour modules weather dock pinned apps hide autohide lista hodiny"),
-    ("windows", "Windows & Workspaces", "\u{f2d2}", "windows workspaces tiling floating gaps focus snap maximize okna plochy dlazdice"),
-    ("notifications", "Notifications", "\u{f0f3}", "notifications do not disturb dnd quiet night mute apps oznameni nerusit"),
-    ("shortcuts", "Shortcuts", "\u{f0e7}", "shortcuts keys keyboard hotkeys gestures zkratky klavesy"),
-    ("apps", "Apps", "\u{f00a}", "apps default browser video music pictures pdf email startup autostart login aplikace vychozi"),
-    ("time", "Date & Time", "\u{f017}", "date time timezone zone clock ntp automatic region formats language datum cas"),
-    ("user", "Users", "\u{f007}", "users account user name picture photo avatar password login uzivatel heslo ucet"),
-    ("storage", "Storage", "\u{f0a0}", "storage disk space free clean trash cache flatpak downloads uloziste misto"),
-    ("updates", "Updates", "\u{f019}", "updates upgrade dnf flatpak firmware bios fwupd sway rebuild aktualizace"),
-    ("about", "About", "\u{f05a}", "about computer system hardware processor memory ram disk storage graphics nvidia version backup restore fedora sway"),
+/// The Settings pages. Inside Apogee they are named by this type (a typo doesn't compile);
+/// the text ids are only for the command line (`apogee settings wifi`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Wifi,
+    Network,
+    Bluetooth,
+    Sound,
+    Display,
+    Input,
+    Power,
+    Appearance,
+    PanelDock,
+    Windows,
+    Notifications,
+    Shortcuts,
+    Apps,
+    Time,
+    User,
+    Storage,
+    Updates,
+    About,
+}
+
+impl Page {
+    pub fn id(self) -> &'static str {
+        match self {
+            Page::Wifi => "wifi",
+            Page::Network => "network",
+            Page::Bluetooth => "bluetooth",
+            Page::Sound => "sound",
+            Page::Display => "display",
+            Page::Input => "input",
+            Page::Power => "power",
+            Page::Appearance => "appearance",
+            Page::PanelDock => "panel_dock",
+            Page::Windows => "windows",
+            Page::Notifications => "notifications",
+            Page::Shortcuts => "shortcuts",
+            Page::Apps => "apps",
+            Page::Time => "time",
+            Page::User => "user",
+            Page::Storage => "storage",
+            Page::Updates => "updates",
+            Page::About => "about",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Page> {
+        PAGES.iter().map(|p| p.0).find(|p| p.id() == id)
+    }
+}
+
+/// page, name, icon (Font Awesome), search words
+const PAGES: &[(Page, &str, &str, &str)] = &[
+    (Page::Wifi, "Wi-Fi", "\u{f1eb}", "wifi wi-fi wireless network internet password hidden airplane sit heslo"),
+    (Page::Network, "Network", "\u{f6ff}", "network wired ethernet cable vpn wireguard openvpn hotspot share internet airplane flight sit kabel letadlo"),
+    (Page::Bluetooth, "Bluetooth", "\u{f293}", "bluetooth headphones headset speaker mouse keyboard pair devices sluchatka"),
+    (Page::Sound, "Sound", "\u{f028}", "sound audio volume speakers headphones microphone output input apps mute zvuk hlasitost mikrofon"),
+    (Page::Display, "Display", "\u{f108}", "display screen brightness night light warm scale size resolution jas displej obrazovka nocni"),
+    (Page::Input, "Keyboard & Touchpad", "\u{f11c}", "keyboard touchpad mouse layout czech english language typing repeat numlock tap click drag scroll natural speed pointer gestures klavesnice mys"),
+    (Page::Power, "Power & Battery", "\u{f240}", "power battery saver balanced performance health conservation charge charging screen lock dim idle sleep blank baterie napajeni zamknout"),
+    (Page::Appearance, "Appearance", "\u{f53f}", "appearance wallpaper background colors theme text size font buttons tapeta pozadi barvy vzhled pismo"),
+    (Page::PanelDock, "Panel & Dock", "\u{f2d0}", "panel bar top clock date seconds 12-hour modules weather dock pinned apps hide autohide lista hodiny"),
+    (Page::Windows, "Windows & Workspaces", "\u{f2d2}", "windows workspaces tiling floating gaps focus snap maximize okna plochy dlazdice"),
+    (Page::Notifications, "Notifications", "\u{f0f3}", "notifications do not disturb dnd quiet night mute apps oznameni nerusit"),
+    (Page::Shortcuts, "Shortcuts", "\u{f0e7}", "shortcuts keys keyboard hotkeys gestures zkratky klavesy"),
+    (Page::Apps, "Apps", "\u{f00a}", "apps default browser video music pictures pdf email startup autostart login aplikace vychozi"),
+    (Page::Time, "Date & Time", "\u{f017}", "date time timezone zone clock ntp automatic region formats language datum cas"),
+    (Page::User, "Users", "\u{f007}", "users account user name picture photo avatar password login uzivatel heslo ucet"),
+    (Page::Storage, "Storage", "\u{f0a0}", "storage disk space free clean trash cache flatpak downloads uloziste misto"),
+    (Page::Updates, "Updates", "\u{f019}", "updates upgrade dnf flatpak firmware bios fwupd sway rebuild aktualizace"),
+    (Page::About, "About", "\u{f05a}", "about computer system hardware processor memory ram disk storage graphics nvidia version backup restore fedora sway"),
 ];
 
 /// group headings in the sidebar: (first page of the group, heading)
-const GROUPS: &[(&str, &str)] = &[("wifi", "Connections"), ("sound", "Device"), ("appearance", "Personalization"), ("apps", "System")];
+const GROUPS: &[(Page, &str)] = &[(Page::Wifi, "Connections"), (Page::Sound, "Device"), (Page::Appearance, "Personalization"), (Page::Apps, "System")];
 
 pub struct Settings {
     pub window: gtk::Window,
@@ -68,7 +121,7 @@ pub struct Settings {
     toast: gtk::Revealer,
     toast_text: gtk::Label,
     toast_timer: RefCell<Option<glib::SourceId>>,
-    active: RefCell<String>,
+    active: Cell<Option<Page>>,
 }
 
 thread_local! {
@@ -79,23 +132,26 @@ thread_local! {
 pub fn open(page: &str) {
     let n = SETTINGS.with(|n| n.borrow().clone()).unwrap_or_else(create);
     if page == "eduroam" {
-        n.show("wifi");
+        n.show(Page::Wifi);
         wifi_details::enterprise("");
         n.window.present();
         return;
     }
     if let Some(network) = page.strip_prefix("wifi:") {
-        n.show("wifi");
+        n.show(Page::Wifi);
         wifi_details::details(network);
         n.window.present();
         return;
     }
-    let id = PAGES.iter().find(|s| s.0 == page).map(|s| s.0.to_string()).unwrap_or_else(|| {
-        let a = n.active.borrow().clone();
-        if a.is_empty() { PAGES[0].0.to_string() } else { a }
-    });
-    n.show(&id);
+    // unknown or empty: the page open last
+    let page = Page::from_id(page).or(n.active.get()).unwrap_or(Page::Wifi);
+    n.show(page);
     n.window.present();
+}
+
+/// Opens the window on a page (from a popup link, the bar…).
+pub fn open_page(page: Page) {
+    open(page.id());
 }
 
 fn create() -> Rc<Settings> {
@@ -118,7 +174,7 @@ fn create() -> Rc<Settings> {
     let list = gtk::ListBox::new();
     list.add_css_class("pages");
     list.set_selection_mode(gtk::SelectionMode::Single);
-    for (id, name, icon, _) in PAGES {
+    for (page, name, icon, _) in PAGES {
         let r = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let i = gtk::Label::new(Some(icon));
         i.add_css_class("icon");
@@ -127,13 +183,13 @@ fn create() -> Rc<Settings> {
         r.append(&gtk::Label::new(Some(name)));
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&r));
-        row.set_widget_name(id);
+        row.set_widget_name(page.id());
         list.append(&row);
     }
     // group headings (Connections, Device…), hidden while searching
     list.set_header_func(|row, _| {
         let id = row.widget_name();
-        let title = GROUPS.iter().find(|s| s.0 == id).map(|s| s.1);
+        let title = GROUPS.iter().find(|s| s.0.id() == id).map(|s| s.1);
         match title {
             Some(n) if SETTINGS.with(|x| x.borrow().as_ref().is_none_or(|x| x.search.text().is_empty())) => {
                 let l = gtk::Label::new(Some(n));
@@ -184,15 +240,15 @@ fn create() -> Rc<Settings> {
         toast,
         toast_text,
         toast_timer: RefCell::new(None),
-        active: RefCell::new(String::new()),
+        active: Cell::new(None),
     });
 
     list.connect_row_selected(|_, row| {
         let Some(row) = row else { return };
-        let id = row.widget_name().to_string();
+        let Some(page) = Page::from_id(&row.widget_name()) else { return };
         if let Some(n) = SETTINGS.with(|n| n.borrow().clone()) {
-            if *n.active.borrow() != id {
-                n.show(&id);
+            if n.active.get() != Some(page) {
+                n.show(page);
             }
         }
     });
@@ -272,7 +328,7 @@ pub fn notify(text: &str) {
 /// Runs a command in the background (nmcli, timedatectl, gio…), then a toast and a rebuild of `page`.
 /// The toast says `done`, or `failed`; with `with_reason` also the first line of the command's error
 /// (nmcli says why, e.g. “Secrets were required, but not provided”).
-pub fn run(page: &'static str, program: &'static str, args: Vec<String>, done: &'static str, failed: &'static str, with_reason: bool) {
+pub fn run(page: Page, program: &'static str, args: Vec<String>, done: &'static str, failed: &'static str, with_reason: bool) {
     crate::common::in_background(
         move || {
             crate::common::cmd(program)
@@ -292,21 +348,21 @@ pub fn run(page: &'static str, program: &'static str, args: Vec<String>, done: &
     );
 }
 
-pub fn refresh(page: &str) {
+pub fn refresh(page: Page) {
     if let Some(n) = SETTINGS.with(|n| n.borrow().clone()) {
-        if *n.active.borrow() == page {
+        if n.active.get() == Some(page) {
             n.show(page);
         }
     }
 }
 
 impl Settings {
-    fn show(&self, id: &str) {
-        self.active.replace(id.to_string());
+    fn show(&self, page: Page) {
+        self.active.set(Some(page));
         // select in the list (without rebuilding again through connect_row_selected)
         let mut r = self.list.first_child();
         while let Some(w) = r {
-            if w.widget_name() == id {
+            if w.widget_name() == page.id() {
                 if let Some(row) = w.downcast_ref::<gtk::ListBoxRow>() {
                     if self.list.selected_row().as_ref() != Some(row) {
                         self.list.select_row(Some(row));
@@ -315,27 +371,27 @@ impl Settings {
             }
             r = w.next_sibling();
         }
-        let page = match id {
-            "bluetooth" => bluetooth::create(),
-            "sound" => sound::create(),
-            "display" => display::create(),
-            "power" => power::create(),
-            "appearance" => appearance::create(),
-            "input" => input::create(),
-            "panel_dock" => panel_dock::create(),
-            "windows" => windows::create(),
-            "shortcuts" => shortcuts::create(),
-            "notifications" => notifications::create(),
-            "apps" => apps::create(),
-            "time" => time::create(),
-            "network" => network::create(),
-            "user" => user::create(),
-            "storage" => storage::create(),
-            "updates" => updates::create(),
-            "about" => about::create(),
-            _ => wifi::create(),
+        let content = match page {
+            Page::Wifi => wifi::create(),
+            Page::Network => network::create(),
+            Page::Bluetooth => bluetooth::create(),
+            Page::Sound => sound::create(),
+            Page::Display => display::create(),
+            Page::Input => input::create(),
+            Page::Power => power::create(),
+            Page::Appearance => appearance::create(),
+            Page::PanelDock => panel_dock::create(),
+            Page::Windows => windows::create(),
+            Page::Notifications => notifications::create(),
+            Page::Shortcuts => shortcuts::create(),
+            Page::Apps => apps::create(),
+            Page::Time => time::create(),
+            Page::User => user::create(),
+            Page::Storage => storage::create(),
+            Page::Updates => updates::create(),
+            Page::About => about::create(),
         };
-        self.content.set_child(Some(&page));
+        self.content.set_child(Some(&content));
         self.content.vadjustment().set_value(0.0);
     }
 
@@ -344,7 +400,7 @@ impl Settings {
         let mut r = self.list.first_child();
         while let Some(w) = r {
             let id = w.widget_name();
-            let yes = PAGES.iter().find(|s| s.0 == id).is_some_and(|(_, name, _, key)| {
+            let yes = PAGES.iter().find(|s| s.0.id() == id).is_some_and(|(_, name, _, key)| {
                 let v = format!("{} {}", name.to_lowercase(), key);
                 words.iter().all(|s| v.split_whitespace().any(|x| x.starts_with(s.as_str())))
             });
@@ -359,17 +415,13 @@ impl Settings {
 pub fn subpage(_back: &str, content: gtk::Widget) {
     let Some(n) = SETTINGS.with(|n| n.borrow().clone()) else { return };
     // the back arrow carries the name of the page the subpage came from (Wi-Fi, Network…)
-    let active = n.active.borrow().clone();
-    let back = PAGES.iter().find(|s| s.0 == active).map(|s| s.1).unwrap_or("Back");
+    let back = PAGES.iter().find(|s| Some(s.0) == n.active.get()).map(|s| s.1).unwrap_or("Back");
     let wrapper = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let b = gtk::Button::with_label(&format!("\u{2039}  {back}"));
     b.add_css_class("back");
     b.set_halign(gtk::Align::Start);
     b.connect_clicked(|_| {
-        if let Some(n) = SETTINGS.with(|n| n.borrow().clone()) {
-            let id = n.active.borrow().clone();
-            n.show(&id);
-        }
+        refresh_active();
     });
     wrapper.append(&b);
     wrapper.append(&content);
@@ -390,7 +442,22 @@ pub fn start_after_login() {
 /// Rebuilds the page that is open right now (back to it from a subpage).
 pub fn refresh_active() {
     if let Some(n) = SETTINGS.with(|n| n.borrow().clone()) {
-        let id = n.active.borrow().clone();
-        n.show(&id);
+        if let Some(page) = n.active.get() {
+            n.show(page);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Page, PAGES};
+
+    #[test]
+    fn every_page_has_an_id() {
+        assert_eq!(PAGES.len(), 18);
+        for (p, ..) in PAGES {
+            assert_eq!(Page::from_id(p.id()), Some(*p));
+        }
+        assert_eq!(Page::from_id("nastaveni"), None);
     }
 }

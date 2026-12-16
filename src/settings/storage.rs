@@ -70,7 +70,7 @@ fn load() -> Data {
 /// Clean-up in the background, then a toast and a page rebuild.
 fn cleanup(program: &'static str, args: &'static [&'static str], done: &'static str) {
     super::notify("Cleaning up…");
-    super::run("storage", program, args.iter().map(|a| a.to_string()).collect(), done, "Not cleaned", false);
+    super::run(super::Page::Storage, program, args.iter().map(|a| a.to_string()).collect(), done, "Not cleaned", false);
 }
 
 pub fn create() -> gtk::Widget {
@@ -124,7 +124,7 @@ fn show(s: &gtk::Box, d: &Data) {
         let p = home().join(".cache/thumbnails");
         let _ = std::fs::remove_dir_all(&p);
         super::notify("Thumbnails cleared – they're made again when needed");
-        super::refresh("storage");
+        super::refresh(super::Page::Storage);
     });
     add_row(&card, "\u{f03e}", "Picture thumbnails", &readable(d.thumbnails), Some(thumbnails.upcast_ref()));
     add_row(&card, "\u{f00a}", "Unused Flatpak parts", "Old runtimes no app needs any more", Some(button("Remove", false, || cleanup("flatpak", &["uninstall", "--unused", "-y", "--noninteractive"], "Unused Flatpak parts removed")).upcast_ref()));

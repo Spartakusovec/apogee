@@ -575,8 +575,7 @@ fn current(key: &str) -> Option<Item> {
 
 fn start_apps(p: &Item) {
     if let Some(a) = &p.apps {
-        let context = gtk::gdk::Display::default().map(|d| d.app_launch_context());
-        let _ = a.launch(&[], context.as_ref());
+        crate::common::launch_app(a);
     }
 }
 

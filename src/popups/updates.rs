@@ -26,14 +26,22 @@ fn show(o: &Rc<Popup>, v: &Value) {
     let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
     let (dnf, flatpak) = (list("dnf"), list("flatpak"));
     let time = v["time"].as_u64().unwrap_or(0);
+    let error = v["error"].as_str().unwrap_or("");
     let description = match (dnf.len(), flatpak.len()) {
         (0, 0) if time == 0 => "Checked every 6 hours".to_string(),
+        (0, 0) if !error.is_empty() => "The last check failed".to_string(),
         (0, 0) => "Everything is up to date".to_string(),
         (d, 0) => format!("{d} system packages"),
         (0, f) => format!("{f} Flatpak apps and runtimes"),
         (d, f) => format!("{d} system packages, {f} Flatpak apps and runtimes"),
     };
     o.panel.append(&title("Updates", &description));
+    if !error.is_empty() {
+        let why = label(error, &["dim"]);
+        why.set_wrap(true);
+        why.set_max_width_chars(48);
+        o.panel.append(&why);
+    }
 
     if !dnf.is_empty() || !flatpak.is_empty() {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 2);

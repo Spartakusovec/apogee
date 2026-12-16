@@ -9,11 +9,11 @@ use gtk::prelude::*;
 use crate::common::*;
 use crate::net::{self, Network};
 
-/// networks in range, saved Wi-Fi networks
-type Site = (Vec<Network>, Vec<String>);
+/// networks in range, saved Wi-Fi networks; or why they couldn't be read
+type Site = Result<(Vec<Network>, Vec<String>), String>;
 
 fn load(rescan: bool) -> Site {
-    (net::networks(rescan), net::saved_wifi())
+    Ok((net::networks(rescan)?, net::saved_wifi()?))
 }
 
 struct Wifi {
@@ -42,7 +42,7 @@ pub fn fill(o: &Rc<Popup>) {
     o.panel.append(&password_box);
     o.panel.append(&separator());
     let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    let settings = link_settings(o, "Wi-Fi settings…", "wifi");
+    let settings = link_settings(o, "Wi-Fi settings…", crate::settings::Page::Wifi);
     settings.set_hexpand(true);
     bottom.append(&settings);
     let refresh = gtk::Button::with_label("\u{f2f1}  Refresh");
@@ -66,7 +66,7 @@ impl Wifi {
         in_background(move || load(again), move |data| w.show(data));
     }
 
-    fn show(self: &Rc<Self>, (site, saved): Site) {
+    fn show(self: &Rc<Self>, site: Site) {
         // the network scan takes a few seconds, the popup may have closed meanwhile
         if self.o.closed() {
             return;
@@ -74,6 +74,17 @@ impl Wifi {
         while let Some(d) = self.list.first_child() {
             self.list.remove(&d);
         }
+        let (site, saved) = match site {
+            Ok(s) => s,
+            Err(e) => {
+                self.list.append(&label("Couldn't read Wi-Fi networks", &[]));
+                let why = label(&e, &["dim"]);
+                why.set_wrap(true);
+                self.list.append(&why);
+                self.o.recompute();
+                return;
+            }
+        };
         for s in site.into_iter().take(10) {
             let ssid = s.ssid.clone();
             let right = format!(

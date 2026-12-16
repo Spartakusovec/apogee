@@ -41,8 +41,9 @@ fn save(choices: &RefCell<Value>, key: &str, value: Value) {
     save_settings("screenshot", choices.borrow().clone());
 }
 
-/// `kind`: "screenshot" or "recording" (by the button that opened the popup).
-pub fn fill(o: &Rc<Popup>, kind: &str) {
+/// `recording`: opened for a recording rather than a screenshot (by the button that opened it).
+pub fn fill(o: &Rc<Popup>, recording: bool) {
+    let kind = if recording { "recording" } else { "screenshot" };
     // recording right now: only the time and stop
     if let Some(s) = recording::length() {
         o.panel.append(&title("Recording the screen", &format!("{}:{:02} so far · saved to Videos → Recordings", s / 60, s % 60)));

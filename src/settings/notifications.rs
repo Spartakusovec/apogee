@@ -33,15 +33,15 @@ pub fn create() -> gtk::Widget {
     let s = page("Notifications");
 
     let card = group(&s, "", "");
-    switch_row(&card, "To Not Disturb", "Notifications go quietly to the list (Super + N); urgent ones still show", crate::notifier::dnd(), |z| {
-        crate::popups::command("dnd", if z { "on" } else { "off" });
+    switch_row(&card, "Do Not Disturb", "Notifications go quietly to the list (Super + N); urgent ones still show", crate::notifier::dnd(), |z| {
+        crate::popups::set_dnd(Some(z));
     });
     let c = settings("dnd_schedule");
     let enabled = c["enabled"].as_bool().unwrap_or(false);
     switch_row(&card, "Turn on Do Not Disturb at night", "", enabled, |z| {
         save_time("enabled", json!(z));
         super::notify("Saved");
-        super::refresh("notifications");
+        super::refresh(super::Page::Notifications);
     });
     if enabled {
         add_row(&card, "\u{f186}", "From", "", Some(choice_time(c["from"].as_u64().unwrap_or(22 * 60), |m| save_time("from", json!(m))).upcast_ref()));
@@ -77,7 +77,7 @@ pub fn create() -> gtk::Widget {
     let clear = button("Clear", false, || {
         crate::notifier::clear_all();
         super::notify("Notifications cleared");
-        super::refresh("notifications");
+        super::refresh(super::Page::Notifications);
     });
     clear.set_sensitive(count > 0);
     add_row(&card, "\u{f0f3}", "Notification list", &format!("{count} saved"), Some(clear.upcast_ref()));

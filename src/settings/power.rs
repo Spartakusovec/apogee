@@ -81,7 +81,7 @@ pub fn create() -> gtk::Widget {
         action_row(&card, if selected { "\u{f00c}" } else { "" }, name, description, "", move || {
             background(&scripts().join("power-mode.sh").to_string_lossy(), &[mode]);
             super::notify(&format!("Power mode: {name}"));
-            glib::timeout_add_local_once(Duration::from_millis(500), || super::refresh("power"));
+            glib::timeout_add_local_once(Duration::from_millis(500), || super::refresh(super::Page::Power));
         });
     }
 
@@ -119,7 +119,7 @@ pub fn create() -> gtk::Widget {
                             (true, false) => "Conservation mode off – charging to 100 %",
                             (false, _) => "Not changed",
                         });
-                        super::refresh("power");
+                        super::refresh(super::Page::Power);
                     },
                 );
             },

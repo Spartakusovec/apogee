@@ -11,7 +11,7 @@ use gtk::prelude::*;
 
 use super::ui::*;
 use super::wifi_details;
-use crate::common::{in_background, command, wifi_enabled};
+use crate::common::{in_background, wifi_enabled};
 use crate::net::{self, Network};
 
 /// how many available networks to show before the list collapses
@@ -32,32 +32,36 @@ struct State {
     connected: Option<(String, String)>,
     ip: String,
     automatic: bool,
+    /// why NetworkManager couldn't be read (the page says so instead of showing empty lists)
+    error: Option<String>,
 }
 
 fn load(rescan: bool) -> State {
-    let site = net::networks(rescan);
-    let saved = net::saved_wifi();
-    let connected = net::devices().into_iter().find(|d| d.kind == "wifi" && d.state == "connected").map(|d| (d.connection, d.name));
-    let (ip, automatic) = match &connected {
-        Some((connection, device)) => (
-            command("nmcli", &["-g", "IP4.ADDRESS", "dev", "show", device]).lines().next().unwrap_or("").split('/').next().unwrap_or("").to_string(),
-            command("nmcli", &["-g", "connection.autoconnect", "connection", "show", connection]).trim() == "yes",
-        ),
-        None => (String::new(), false),
+    read(rescan).unwrap_or_else(|e| State { error: Some(e), ..Default::default() })
+}
+
+fn read(rescan: bool) -> Result<State, String> {
+    let site = net::networks(rescan)?;
+    let connections = net::connections()?;
+    let saved = connections.iter().filter(|c| c.kind == "802-11-wireless").map(|c| c.name.clone()).collect();
+    let device = net::devices()?.into_iter().find(|d| d.kind == "wifi" && d.state == "connected");
+    let (connected, ip, automatic) = match device {
+        Some(d) => {
+            let automatic = connections.iter().find(|c| c.name == d.connection).is_some_and(|c| c.autoconnect);
+            (Some((d.connection.clone(), d.name.clone())), net::ip_address(&d), automatic)
+        }
+        None => (None, String::new(), false),
     };
-    State { site, saved, connected, ip, automatic }
+    Ok(State { site, saved, connected, ip, automatic, error: None })
 }
 
 /// nmcli in the background; when done, a toast at the bottom of the window and a page rebuild.
 fn nmcli(args: Vec<String>, done: &'static str, error: &'static str) {
-    super::run("wifi", "nmcli", args, done, error, true);
+    super::run(super::Page::Wifi, "nmcli", args, done, error, true);
 }
 
-fn icon_signal(signal: i64) -> &'static str {
-    // Font Awesome has only one Wi-Fi icon; the strength is the number on the right
-    let _ = signal;
-    "\u{f1eb}"
-}
+/// Font Awesome has only one Wi-Fi icon; the strength is the number on the right.
+const WIFI_ICON: &str = "\u{f1eb}";
 
 pub fn create() -> gtk::Widget {
     let s = page("Wi-Fi");
@@ -68,7 +72,7 @@ pub fn create() -> gtk::Widget {
         crate::common::background("nmcli", &["radio", "wifi", if state { "on" } else { "off" }]);
         super::notify(if state { "Wi-Fi on, looking for networks…" } else { "Wi-Fi off" });
         // after turning on it takes a moment to find networks
-        gtk::glib::timeout_add_local_once(Duration::from_millis(if state { 4000 } else { 400 }), || super::refresh("wifi"));
+        gtk::glib::timeout_add_local_once(Duration::from_millis(if state { 4000 } else { 400 }), || super::refresh(super::Page::Wifi));
     });
     if !enabled {
         return s.upcast();
@@ -88,7 +92,7 @@ pub fn create() -> gtk::Widget {
     let k = next.clone();
     action_row(&k, "\u{f2f1}", "Look for networks again", "", "", || {
         super::notify("Looking for networks…");
-        in_background(|| load(true), |_| super::refresh("wifi"));
+        in_background(|| load(true), |_| super::refresh(super::Page::Wifi));
     });
 
     let cards = Rc::new((connected, available, saved));
@@ -108,6 +112,14 @@ fn show(cards: &Rc<(gtk::ListBox, gtk::ListBox, gtk::ListBox)>, state: &State) {
     }
     let (connected, available, saved) = (&cards.0, &cards.1, &cards.2);
 
+    if let Some(e) = &state.error {
+        for card in [connected, available, saved] {
+            clear(card);
+        }
+        add_row(connected, "\u{f071}", "Couldn't read Wi-Fi networks", e, None);
+        return;
+    }
+
     clear(connected);
     match &state.connected {
         Some((connection, _)) => {
@@ -120,7 +132,7 @@ fn show(cards: &Rc<(gtk::ListBox, gtk::ListBox, gtk::ListBox)>, state: &State) {
             let sp = connection.clone();
             buttons.append(&button("Details", false, move || wifi_details::details(&sp)));
             let description = if state.ip.is_empty() { format!("Signal {signal} %") } else { format!("Signal {signal} %  ·  IP address {}", state.ip) };
-            add_row(connected, icon_signal(signal), connection, &description, Some(buttons.upcast_ref()));
+            add_row(connected, WIFI_ICON, connection, &description, Some(buttons.upcast_ref()));
             let sp = connection.clone();
             switch_row(connected, "Connect automatically", "Join this network whenever it is in range", state.automatic, move |a| {
                 nmcli(
@@ -154,7 +166,7 @@ fn show(cards: &Rc<(gtk::ListBox, gtk::ListBox, gtk::ListBox)>, state: &State) {
         let right = format!("{}{} %", if network.lock { "\u{f023}  " } else { "" }, network.signal);
         let (ssid2, lock, enterprise) = (ssid.clone(), network.lock, network.enterprise);
         let card = available.clone();
-        let row = action_row(available, icon_signal(network.signal), ssid, description, &right, || {});
+        let row = action_row(available, WIFI_ICON, ssid, description, &right, || {});
         if i >= SHOW && !expanded {
             row.set_visible(false);
             hidden.push(row.clone());

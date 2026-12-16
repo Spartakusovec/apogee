@@ -35,7 +35,7 @@ pub fn start_after_login() {
     gtk::glib::timeout_add_seconds_local_once(3, || {
         for id in at_login() {
             if let Some(a) = find(&id) {
-                let _ = a.launch(&[], gio::AppLaunchContext::NONE);
+                crate::common::launch_app(&a);
             }
         }
     });
@@ -118,7 +118,7 @@ pub fn create() -> gtk::Widget {
             let mut v = s2.clone();
             v.remove(i);
             save_settings("autostart", json!(v));
-            super::refresh("apps");
+            super::refresh(super::Page::Apps);
         });
         let r = add_row(&card, "", &name, "", Some(remove.upcast_ref()));
         if let Some(i) = info.and_then(|a| a.icon()) {
@@ -146,7 +146,7 @@ pub fn create() -> gtk::Widget {
         v.push(id.to_string());
         save_settings("autostart", json!(v));
         super::notify("Added");
-        super::refresh("apps");
+        super::refresh(super::Page::Apps);
     });
     add_row(&card, "\u{f067}", "Add an app", "", Some(d.upcast_ref()));
     s.upcast()

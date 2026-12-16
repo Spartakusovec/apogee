@@ -21,18 +21,22 @@ struct Data {
     default_input: String,
 }
 
-fn load() -> Data {
+/// What the sound server (PipeWire through pactl) says; Err when it doesn't answer.
+fn load() -> Result<Data, String> {
     let json = |a: &[&str]| serde_json::from_str::<Value>(&command("pactl", a)).unwrap_or_default();
     let field = |v: Value| v.as_array().cloned().unwrap_or_default();
     let info = json(&["-f", "json", "info"]);
-    Data {
+    if !info.is_object() {
+        return Err("The sound server (PipeWire) didn't answer".into());
+    }
+    Ok(Data {
         sinks: field(json(&["-f", "json", "list", "sinks"])),
         // output monitors aren't microphones
         sources: field(json(&["-f", "json", "list", "sources"])).into_iter().filter(|s| s["properties"]["device.class"].as_str() != Some("monitor")).collect(),
         apps: field(json(&["-f", "json", "list", "sink-inputs"])),
         default_output: info["default_sink_name"].as_str().unwrap_or("").into(),
         default_input: info["default_source_name"].as_str().unwrap_or("").into(),
-    }
+    })
 }
 
 fn volume_of(z: &Value) -> f64 {
@@ -89,7 +93,13 @@ pub fn create() -> gtk::Widget {
         if cards.0.root().is_none() {
             return;
         }
-        show(&cards, &d);
+        match d {
+            Ok(d) => show(&cards, &d),
+            Err(e) => {
+                clear(&cards.0);
+                add_row(&cards.0, "\u{f071}", "Couldn't read the sound settings", &e, None);
+            }
+        }
     });
     s.upcast()
 }
@@ -116,7 +126,7 @@ fn show((output, input, apps): &(gtk::ListBox, gtk::ListBox, gtk::ListBox), d: &
         action_row(output, if selected { "\u{f00c}" } else { "" }, &description, if selected { "Playing here" } else { "" }, "", move || {
             background("pactl", &["set-default-sink", &name]);
             super::notify(&format!("Sound now plays on {p}"));
-            glib::timeout_add_local_once(Duration::from_millis(400), || super::refresh("sound"));
+            glib::timeout_add_local_once(Duration::from_millis(400), || super::refresh(super::Page::Sound));
         });
     }
 
@@ -139,7 +149,7 @@ fn show((output, input, apps): &(gtk::ListBox, gtk::ListBox, gtk::ListBox), d: &
             let selected = name == d.default_input;
             action_row(input, if selected { "\u{f00c}" } else { "" }, &description, if selected { "In use" } else { "" }, "", move || {
                 background("pactl", &["set-default-source", &name]);
-                glib::timeout_add_local_once(Duration::from_millis(400), || super::refresh("sound"));
+                glib::timeout_add_local_once(Duration::from_millis(400), || super::refresh(super::Page::Sound));
             });
         }
     } else if d.sources.is_empty() {
@@ -156,9 +166,8 @@ fn show((output, input, apps): &(gtk::ListBox, gtk::ListBox, gtk::ListBox), d: &
         let name = a["properties"]["application.name"].as_str().unwrap_or("App").to_string();
         let co = a["properties"]["media.name"].as_str().unwrap_or("").to_string();
         let i = index.clone();
-        let row = add_row(apps, "\u{f001}", &name, &co, Some(slider(volume_of(a), move |v| {
+        add_row(apps, "\u{f001}", &name, &co, Some(slider(volume_of(a), move |v| {
             background("pactl", &["set-sink-input-volume", &i, &format!("{v:.0}%")]);
         }).upcast_ref()));
-        let _ = row;
     }
 }

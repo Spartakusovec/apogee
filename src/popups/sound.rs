@@ -67,7 +67,12 @@ pub fn fill(o: &Rc<Popup>) {
     ]);
     let json = |t: &str| serde_json::from_str::<serde_json::Value>(t).ok();
     let list = |t: &str| json(t).and_then(|v| v.as_array().cloned()).unwrap_or_default();
-    let (sinks, sources, info) = (list(&v[0]), list(&v[1]), json(&v[2]).unwrap_or_default());
+    let Some(info) = json(&v[2]).filter(|i| i.is_object()) else {
+        o.panel.append(&title("Sound", "The sound server (PipeWire) didn't answer"));
+        o.panel.append(&link_settings(o, "Sound settings…", crate::settings::Page::Sound));
+        return;
+    };
+    let (sinks, sources) = (list(&v[0]), list(&v[1]));
     let default = info["default_sink_name"].as_str().unwrap_or("").to_string();
     let (volume, muted) = volume_of(&sinks, &default);
     let outputs: Vec<(String, String)> = sinks
@@ -116,5 +121,5 @@ pub fn fill(o: &Rc<Popup>) {
         }
     }
     o.panel.append(&separator());
-    o.panel.append(&link_settings(o, "Sound settings…", "sound"));
+    o.panel.append(&link_settings(o, "Sound settings…", crate::settings::Page::Sound));
 }

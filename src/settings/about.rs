@@ -146,7 +146,7 @@ fn show(s: &gtk::Box, u: &Info) {
             move || command("bash", &[&script]),
             |output| {
                 super::notify(output.lines().rfind(|r| !r.trim().is_empty()).unwrap_or("Done"));
-                super::refresh("about");
+                super::refresh(super::Page::About);
             },
         );
     });

@@ -322,8 +322,7 @@ impl Launcher {
         let apps = self.apps.borrow().iter().find(|(x, _, _)| x == c).map(|(_, _, a)| a.clone());
         hide();
         if let Some(a) = apps {
-            let context = gtk::gdk::Display::default().map(|d| d.app_launch_context());
-            let _ = a.launch(&[], context.as_ref());
+            crate::common::launch_app(&a);
         }
     }
 }

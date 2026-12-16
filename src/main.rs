@@ -5,6 +5,7 @@
 mod updates;
 mod updater;
 mod net;
+mod dbus;
 mod bluetooth;
 mod apps;
 mod dock;
@@ -44,14 +45,7 @@ fn main() {
 
 fn daemon() {
     // log a daemon crash to ~/.cache/apogee/errors.log (the daemon's own output is lost)
-    std::panic::set_hook(Box::new(|info| {
-        use std::io::Write;
-        let file = common::home().join(".cache/apogee/errors.log");
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
-            let _ = writeln!(f, "{} {info}", chrono::Local::now().format("%F %T"));
-        }
-        eprintln!("{info}");
-    }));
+    std::panic::set_hook(Box::new(|info| common::log(&info.to_string())));
     // only one daemon: the lock is held for the whole run (bar modules may start it
     // several times at once during login)
     let lock = match std::fs::File::create(common::run_dir().join("apogee.lock")) {
@@ -150,4 +144,17 @@ fn settings_page(command: &str, argument: &str) -> String {
         (_, a) => a,
     };
     page.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn settings_pages_from_the_command_line() {
+        // `apogee settings <page>` as documented in client.rs
+        for page in ["wifi", "network", "bluetooth", "sound", "display", "keyboard", "power", "appearance", "panel", "windows", "notifications", "shortcuts", "apps", "time", "users", "storage", "updates", "about"] {
+            let id = super::settings_page("settings", page);
+            assert!(crate::settings::Page::from_id(&id).is_some(), "apogee settings {page} → {id}");
+        }
+        assert_eq!(super::settings_page("music", "next"), "next", "other commands keep their argument");
+    }
 }

@@ -67,7 +67,7 @@ fn save_layouts(r: &[(String, String)]) {
         sway_conf::set(&format!("{k} xkb_options"), SWITCHING[0].1);
     }
     super::notify("Saved");
-    glib::timeout_add_local_once(Duration::from_millis(200), || super::refresh("input"));
+    glib::timeout_add_local_once(Duration::from_millis(200), || super::refresh(super::Page::Input));
 }
 
 /// Current libinput settings of a device type (touchpad / pointer), if one is connected.

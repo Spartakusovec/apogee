@@ -68,12 +68,20 @@ pub fn create() -> gtk::Widget {
         super::notify("Checking for updates…");
         crate::updates::check(|_| {
             super::notify("Checked");
-            super::refresh("updates");
+            super::refresh(super::Page::Updates);
         });
     });
     check.set_sensitive(!crate::updates::checking());
-    let state = if count == 0 { "Everything is up to date".to_string() } else { format!("{count} updates ready") };
+    let error = v["error"].as_str().unwrap_or("");
+    let state = match count {
+        0 if !error.is_empty() => "The last check failed".to_string(),
+        0 => "Everything is up to date".to_string(),
+        n => format!("{n} updates ready"),
+    };
     add_row(&card, "\u{f019}", &state, &format!("Last checked {}", when(v["time"].as_u64().unwrap_or(0))), Some(check.upcast_ref()));
+    if !error.is_empty() {
+        add_row(&card, "\u{f071}", "Why", error, None);
+    }
     if count > 0 {
         let list: Vec<String> = dnf.iter().chain(flatpak.iter()).filter_map(|x| x[0].as_str().map(String::from)).collect();
         let preview = if list.len() > 12 { format!("{} and {} more", list[..12].join(", "), list.len() - 12) } else { list.join(", ") };
@@ -102,7 +110,7 @@ pub fn create() -> gtk::Widget {
                     || std::process::Command::new("pkexec").arg(PATCH_SCRIPT).output().map(|v| v.status.success()).unwrap_or(false),
                     |ok| {
                         super::notify(if ok { "Sway rebuilt – log out and back in to use it" } else { "Rebuild failed or was cancelled" });
-                        super::refresh("updates");
+                        super::refresh(super::Page::Updates);
                     },
                 );
             });

@@ -106,7 +106,7 @@ pub fn create() -> gtk::Widget {
                 if j >= 0 && (j as usize) < s.len() {
                     s.swap(i, j as usize);
                     crate::dock::set_pinned(&s);
-                    glib::timeout_add_local_once(Duration::from_millis(100), || super::refresh("panel_dock"));
+                    glib::timeout_add_local_once(Duration::from_millis(100), || super::refresh(super::Page::PanelDock));
                 }
             }
         };
@@ -121,7 +121,7 @@ pub fn create() -> gtk::Widget {
             let mut s = list.clone();
             s.remove(i);
             crate::dock::set_pinned(&s);
-            glib::timeout_add_local_once(Duration::from_millis(100), || super::refresh("panel_dock"));
+            glib::timeout_add_local_once(Duration::from_millis(100), || super::refresh(super::Page::PanelDock));
         });
         r.append(&up);
         r.append(&down);

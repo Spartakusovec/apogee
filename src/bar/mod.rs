@@ -21,10 +21,12 @@ use gtk::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use serde_json::Value;
 
+use crate::popups::Kind;
+
 /// What a click / scroll on a module does.
 #[derive(Clone, Copy)]
 enum Action {
-    Popup(&'static str),
+    Popup(Kind),
     Fn(fn()),
     Nothing,
 }
@@ -48,18 +50,18 @@ const fn m(id: &'static str, left: Action) -> Module {
 
 fn modules_left() -> Vec<Module> {
     vec![
-        m("apps", Action::Popup("window")),
+        m("apps", Action::Popup(Kind::Window)),
         Module { tooltip: None, ..m("tiling", Action::Fn(crate::sway::toggle_tiling)) },
     ]
 }
 
 fn modules_centered() -> Vec<Module> {
     vec![
-        m("clock", Action::Popup("calendar")),
-        m("pomodoro", Action::Popup("notifications")),
+        m("clock", Action::Popup(Kind::Calendar)),
+        m("pomodoro", Action::Popup(Kind::Notifications)),
         Module { tooltip: Some("Previous track"), ..m("previous", Action::Fn(|| crate::music::control("previous"))) },
         // right click = same as middle: the touchpad knows at most two fingers, a three-finger tap is a right click
-        Module { middle: Action::Fn(play_pause), right: Action::Fn(play_pause), ..m("music", Action::Popup("player")) },
+        Module { middle: Action::Fn(play_pause), right: Action::Fn(play_pause), ..m("music", Action::Popup(Kind::Player)) },
         Module { tooltip: Some("Next track"), ..m("next", Action::Fn(|| crate::music::control("next"))) },
     ]
 }
@@ -75,26 +77,26 @@ fn pavucontrol() {
 fn modules_right() -> Vec<Module> {
     vec![
         m("recording", Action::Fn(crate::recording::stop)),
-        m("microphone", Action::Popup("sound")),
+        m("microphone", Action::Popup(Kind::Sound)),
         // keyboard layout (only with more than one): click = next, right click = Settings
         Module {
-            right: Action::Fn(|| crate::settings::open("input")),
+            right: Action::Fn(|| crate::settings::open_page(crate::settings::Page::Input)),
             ..m("layouts", Action::Fn(|| crate::sway::command("input type:keyboard xkb_switch_layout next")))
         },
-        Module { right: Action::Fn(|| crate::popups::command("weather-refresh", "")), ..m("weather", Action::Popup("weather")) },
+        Module { right: Action::Fn(crate::popups::weather::refresh), ..m("weather", Action::Popup(Kind::Weather)) },
         // the tray goes here (tray::widget)
         Module {
             middle: Action::Fn(pavucontrol),
             right: Action::Fn(pavucontrol),
             scroll: Some((|| crate::osd::volume("vol-up"), || crate::osd::volume("vol-down"))),
-            ..m("sound", Action::Popup("sound"))
+            ..m("sound", Action::Popup(Kind::Sound))
         },
-        Module { scroll: Some((|| crate::osd::brightness("brightness-up"), || crate::osd::brightness("brightness-down"))), ..m("brightness", Action::Popup("brightness")) },
-        m("network", Action::Popup("wifi")),
-        m("battery", Action::Popup("battery")),
-        m("updates", Action::Popup("updates")),
-        Module { right: Action::Fn(|| crate::popups::command("dnd", "")), ..m("notifications", Action::Popup("notifications")) },
-        m("power", Action::Popup("power")),
+        Module { scroll: Some((|| crate::osd::brightness("brightness-up"), || crate::osd::brightness("brightness-down"))), ..m("brightness", Action::Popup(Kind::Brightness)) },
+        m("network", Action::Popup(Kind::Wifi)),
+        m("battery", Action::Popup(Kind::Battery)),
+        m("updates", Action::Popup(Kind::Updates)),
+        Module { right: Action::Fn(|| crate::popups::set_dnd(None)), ..m("notifications", Action::Popup(Kind::Notifications)) },
+        m("power", Action::Popup(Kind::Power)),
     ]
 }
 

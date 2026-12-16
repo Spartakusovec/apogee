@@ -31,7 +31,7 @@ fn apply(path: PathBuf, done: &'static str) {
         move || command(&program, &[&path.to_string_lossy()]),
         move |_| {
             super::notify(done);
-            super::refresh("appearance");
+            super::refresh(super::Page::Appearance);
         },
     );
 }

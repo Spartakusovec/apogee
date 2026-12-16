@@ -93,7 +93,9 @@ fn download() -> Option<Value> {
         let text = command("curl", &["-sf", "--max-time", "10", &url]);
         if let Ok(data) = serde_json::from_str::<Value>(&text) {
             if data["current"].is_object() {
-                let _ = crate::common::write_atomic(&data_file(), &text);
+                if let Err(e) = crate::common::write_atomic(&data_file(), &text) {
+                    crate::common::log(&format!("can't save the weather: {e}"));
+                }
                 return Some(data);
             }
         }
@@ -232,7 +234,7 @@ fn show(o: &Rc<Popup>, data: &Value) {
         t.set_xalign(0.5);
         column.append(&t);
         let rain = hourly["precipitation_probability"][i].as_i64().unwrap_or(0);
-        let d = label(&if rain >= 20 { format!("{rain} %") } else { " ".into() }, &["dest"]);
+        let d = label(&if rain >= 20 { format!("{rain} %") } else { " ".into() }, &["rain"]);
         d.set_xalign(0.5);
         column.append(&d);
         clock.append(&column);
@@ -259,7 +261,7 @@ fn show(o: &Rc<Popup>, data: &Value) {
         grid.attach(&n, 0, i as i32, 1, 1);
         grid.attach(&icon(icon_code(&daily["weather_code"][i], true), "small-icon"), 1, i as i32, 1, 1);
         let rain = daily["precipitation_probability_max"][i].as_i64().unwrap_or(0);
-        let d = label(&if rain >= 20 { format!("{rain} %") } else { String::new() }, &["dest"]);
+        let d = label(&if rain >= 20 { format!("{rain} %") } else { String::new() }, &["rain"]);
         d.set_width_chars(4);
         grid.attach(&d, 2, i as i32, 1, 1);
         let (from, to) = (minima.get(i).copied().unwrap_or(0.0), maxima.get(i).copied().unwrap_or(0.0));

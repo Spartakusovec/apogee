@@ -26,11 +26,18 @@ fn t(x: &str) -> String {
     x.to_string()
 }
 
-/// “key:value” lines from `nmcli -t -f … connection show id X`.
+/// Properties of a saved connection: `nmcli -t -f … connection show id X`. This is nmcli's
+/// output made for scripts (stable property names, one “key:value” per line), so it stays nmcli:
+/// over D-Bus these settings come in NetworkManager's internal formats (DNS as numbers…).
 fn properties(connection: &str, field: &str) -> HashMap<String, String> {
-    command("nmcli", &["-t", "-f", field, "connection", "show", "id", connection])
-        .lines()
-        .filter_map(|r| r.split_once(':').map(|(k, v)| (k.to_string(), v.to_string())))
+    parse_properties(&command("nmcli", &["-t", "-f", field, "connection", "show", "id", connection]))
+}
+
+/// “key:value” lines; in values nmcli escapes ':' as “\:” and '\' as “\\”.
+fn parse_properties(out: &str) -> HashMap<String, String> {
+    out.lines()
+        .filter_map(|r| r.split_once(':'))
+        .map(|(k, v)| (k.to_string(), v.replace("\\\\", "\u{0}").replace("\\:", ":").replace('\u{0}', "\\")))
         .collect()
 }
 
@@ -331,7 +338,8 @@ pub fn enterprise(ssid: &str) {
             t("802-1x.phase2-auth"), t(["mschapv2", "pap", "gtc"][inner.selected() as usize]),
             t("802-1x.identity"), j, t("802-1x.password"), h,
         ];
-        let device = crate::net::devices().into_iter().find(|d| d.kind == "wifi").map(|d| d.name);
+        // without the device name nmcli picks one itself
+        let device = crate::net::devices().unwrap_or_default().into_iter().find(|d| d.kind == "wifi").map(|d| d.name);
         if let Some(z) = device {
             a.extend([t("ifname"), z]);
         }
@@ -353,7 +361,8 @@ pub fn enterprise(ssid: &str) {
         }
         // replace an old connection with the same name (otherwise nmcli would make a second one with that name)
         let mut commands = Vec::new();
-        let exists = crate::net::connections().iter().any(|(name, _)| *name == n);
+        // if NetworkManager can't say, nmcli's own error below explains
+        let exists = crate::net::connections().unwrap_or_default().iter().any(|c| c.name == n);
         if exists {
             commands.push(vec![t("connection"), t("delete"), t("id"), n.clone()]);
         }
@@ -377,4 +386,19 @@ pub fn enterprise(ssid: &str) {
     guide.set_halign(gtk::Align::Start);
     s.append(&guide);
     super::subpage("Wi-Fi", s.upcast());
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn connection_properties() {
+        let p = super::parse_properties(include_str!("../../tests/fixtures/nmcli-connection-show.txt"));
+        assert_eq!(p["ipv4.method"], "manual");
+        assert_eq!(p["ipv4.dns"], "1.1.1.1,1.0.0.1");
+        assert_eq!(p["IP4.ADDRESS[1]"], "192.168.1.50/24");
+        assert_eq!(p["IP4.ROUTE[1]"], "dst = 192.168.1.0/24, nh = 0.0.0.0, mt = 600");
+        assert_eq!(p["802-1x.identity"], "student:42@example.edu", "escaped ':' in a value");
+        assert_eq!(p["GENERAL.STATE"], "activated");
+        assert_eq!(super::parse_properties("a:x\\\\y\n")["a"], "x\\y", "escaped backslash");
+    }
 }

@@ -1,0 +1,16 @@
+connection.autoconnect:yes
+connection.metered:unknown
+ipv4.method:manual
+ipv4.addresses:192.168.1.50/24
+ipv4.gateway:192.168.1.1
+ipv4.dns:1.1.1.1,1.0.0.1
+ipv4.ignore-auto-dns:yes
+802-11-wireless-security.key-mgmt:wpa-eap
+802-1x.identity:student\:42@example.edu
+802-1x.eap:peap
+IP4.ADDRESS[1]:192.168.1.50/24
+IP4.GATEWAY:192.168.1.1
+IP4.ROUTE[1]:dst = 192.168.1.0/24, nh = 0.0.0.0, mt = 600
+IP4.DNS[1]:1.1.1.1
+IP4.DNS[2]:1.0.0.1
+GENERAL.STATE:activated
