@@ -108,13 +108,13 @@ fn create() -> Rc<Settings> {
     window.add_css_class("settings");
 
     // search and pages on the left
-    let leva = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    leva.add_css_class("sidebar");
-    leva.set_size_request(230, -1);
+    let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    sidebar.add_css_class("sidebar");
+    sidebar.set_size_request(230, -1);
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Search settings"));
     search.set_search_delay(0);
-    leva.append(&search);
+    sidebar.append(&search);
     let list = gtk::ListBox::new();
     list.add_css_class("pages");
     list.set_selection_mode(gtk::SelectionMode::Single);
@@ -144,11 +144,11 @@ fn create() -> Rc<Settings> {
             _ => row.set_header(None::<&gtk::Widget>),
         }
     });
-    let offset = gtk::ScrolledWindow::new();
-    offset.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    offset.set_vexpand(true);
-    offset.set_child(Some(&list));
-    leva.append(&offset);
+    let sidebar_scroll = gtk::ScrolledWindow::new();
+    sidebar_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    sidebar_scroll.set_vexpand(true);
+    sidebar_scroll.set_child(Some(&list));
+    sidebar.append(&sidebar_scroll);
 
     // page content on the right
     let content = gtk::ScrolledWindow::new();
@@ -158,7 +158,7 @@ fn create() -> Rc<Settings> {
     content.add_css_class("content");
 
     let main = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    main.append(&leva);
+    main.append(&sidebar);
     main.append(&content);
 
     // a short toast at the bottom centre (“Connected to …”)
@@ -360,8 +360,8 @@ pub fn window() -> Option<gtk::Window> {
 }
 
 /// Apps after login (Settings → Apps), called by the daemon at start.
-pub fn start_po_login() {
-    apps::start_po_login();
+pub fn start_after_login() {
+    apps::start_after_login();
 }
 
 /// Rebuilds the page that is open right now (back to it from a subpage).

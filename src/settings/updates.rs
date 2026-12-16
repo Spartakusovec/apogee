@@ -95,7 +95,7 @@ pub fn create() -> gtk::Widget {
             let updates = updates["Devices"].as_array().cloned().unwrap_or_default();
             for z in updates.iter() {
                 let name = z["Name"].as_str().unwrap_or("Device").to_string();
-                let nova = z["Releases"][0]["Version"].as_str().unwrap_or("").to_string();
+                let new_version = z["Releases"][0]["Version"].as_str().unwrap_or("").to_string();
                 let id = z["DeviceId"].as_str().unwrap_or("").to_string();
                 let install = button("Update", false, move || {
                     super::notify("Updating firmware – keep the charger plugged in…");
@@ -105,7 +105,7 @@ pub fn create() -> gtk::Widget {
                         |ok| super::notify(if ok { "Firmware updated – restart to finish" } else { "Firmware update failed" }),
                     );
                 });
-                add_row(&k2, "\u{f2db}", &name, &format!("{} → {nova}", z["Version"].as_str().unwrap_or("")), Some(install.upcast_ref()));
+                add_row(&k2, "\u{f2db}", &name, &format!("{} → {new_version}", z["Version"].as_str().unwrap_or("")), Some(install.upcast_ref()));
             }
             if updates.is_empty() {
                 add_row(&k2, "\u{f00c}", "No firmware updates", "", None);

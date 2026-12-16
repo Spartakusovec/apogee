@@ -11,6 +11,7 @@ use crate::common::*;
 /// Battery watching (checked once a minute):
 /// - warns at 15 % and 5 %, once per discharge
 /// - at 15 % turns on power saver and restores the previous mode when the charger is plugged in
+///
 /// Milder saving on battery is done by tuned itself (balanced → balanced-battery).
 pub fn watch() {
     let notified = Cell::new(100);
@@ -18,17 +19,17 @@ pub fn watch() {
     let power = scripts().join("power-mode.sh").to_string_lossy().to_string();
     gtk::glib::timeout_add_seconds_local(60, move || {
         let Some(b) = battery() else { return gtk::glib::ControlFlow::Continue };
-        let chapter = b.percent.round() as i32;
+        let percent = b.percent.round() as i32;
         if b.state != 2 {
             notified.set(100);
             if let Some(mode) = before.take() {
                 background(&power, &[&mode]);
             }
-        } else if chapter <= 5 && notified.get() > 5 {
-            background("notify-send", &["-u", "critical", "-i", "battery-empty", &format!("Battery almost empty: {chapter} %"), "Plug in the charger, the laptop will shut down soon."]);
+        } else if percent <= 5 && notified.get() > 5 {
+            background("notify-send", &["-u", "critical", "-i", "battery-empty", &format!("Battery almost empty: {percent} %"), "Plug in the charger, the laptop will shut down soon."]);
             notified.set(5);
-        } else if chapter <= 15 && notified.get() > 15 {
-            background("notify-send", &["-i", "battery-low", &format!("Low battery: {chapter} %"), "Power saver is on until you plug in the charger."]);
+        } else if percent <= 15 && notified.get() > 15 {
+            background("notify-send", &["-i", "battery-low", &format!("Low battery: {percent} %"), "Power saver is on until you plug in the charger."]);
             notified.set(15);
             let now = mode_power();
             if now != "power-saver" {

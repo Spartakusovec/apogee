@@ -31,7 +31,7 @@ pub fn start() {
 /// Clock format from Settings (`clock` in settings.json: date, seconds, h12).
 pub fn format_clock() -> String {
     let h = crate::common::settings("clock");
-    let datum = h["date"].as_bool().unwrap_or(true);
+    let with_date = h["date"].as_bool().unwrap_or(true);
     let seconds = h["seconds"].as_bool().unwrap_or(true);
     let time = match (h["h12"].as_bool().unwrap_or(false), seconds) {
         (false, true) => "%H:%M:%S",
@@ -39,7 +39,7 @@ pub fn format_clock() -> String {
         (true, true) => "%-I:%M:%S %p",
         (true, false) => "%-I:%M %p",
     };
-    if datum { format!("%a %e %B   {time}") } else { time.to_string() }
+    if with_date { format!("%a %e %B   {time}") } else { time.to_string() }
 }
 
 thread_local! {
@@ -145,7 +145,7 @@ fn network_to_panel() {
         publish("network", json!({"text": "\u{f127}  offline", "class": "disconnected"}));
         return;
     }
-    let m = dbus_vse(true, "org.freedesktop.NetworkManager", &primary, "org.freedesktop.NetworkManager.Connection.Active");
+    let m = dbus_all(true, "org.freedesktop.NetworkManager", &primary, "org.freedesktop.NetworkManager.Connection.Active");
     let text = |k: &str| m.get(k).and_then(|v| v.str().map(String::from)).unwrap_or_default();
     let typ = text("Type");
     if typ.contains("wireless") {

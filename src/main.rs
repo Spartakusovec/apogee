@@ -37,10 +37,10 @@ fn socket() -> PathBuf {
 }
 
 fn main() {
-    demon();
+    daemon();
 }
 
-fn demon() {
+fn daemon() {
     // log a daemon crash to ~/.cache/apogee/errors.log (the daemon's own output is lost)
     std::panic::set_hook(Box::new(|info| {
         use std::io::Write;
@@ -122,13 +122,13 @@ fn demon() {
     }
     launcher::prepare();
     spotlight::prepare();
-    settings::start_po_login();
+    settings::start_after_login();
 
     glib::spawn_future_local(async move {
         while let Ok(command) = receiver.recv().await {
             let (command, argument) = command.split_once(' ').unwrap_or((&command, ""));
-            let (command, argument) = czech_names(command, argument);
-            let (command, argument) = (command.as_str(), argument.as_str());
+            let argument = settings_page(command, argument);
+            let argument = argument.as_str();
             match command {
                 "alttab" => switcher::alttab(1),
                 "alttab-back" => switcher::alttab(-1),
@@ -140,65 +140,13 @@ fn demon() {
     glib::MainLoop::new(None, false).run();
 }
 
-/// English commands (`apogee settings wifi`, `apogee osd brightness-up`…) to the internal names;
-/// the old Czech commands pass unchanged.
-fn czech_names(command: &str, argument: &str) -> (String, String) {
-    let p = match command {
-        "alttab-back" => "alttab-back",
-        "notifications" => "notifications",
-        "notifications-changed" => "notifications-change",
-        "weather-refresh" => "weather-refresh",
-        "music" => "music",
-        "screenshot-now" => "screenshot-now",
-        "recording-stop" => "recording-stop",
-        "maximize" => "maximalizovat",
-        "tiling" => "tiling",
-        "dock" => "dock",
-        "settings" => "settings",
-        "launcher" => "launcher",
-        "style" => "style",
-        "record" => "record",
-        "check-updates" => "updates-check",
-        "window" => "window",
-        "clipboard" => "clipboard",
-        "power" => "power",
-        "calendar" => "calendar",
-        "player" => "player",
-        "weather" => "weather",
-        "wallpapers" => "wallpapers",
-        "updates" => "updates",
-        "sound" => "sound",
-        "brightness" => "brightness",
-        "battery" => "battery",
-        "screenshot" => "screenshot",
-        "recording" => "recording",
-        p => p,
-    };
-    let a = match (p, argument) {
-        ("music", "next") => "next",
-        ("music", "previous") => "previous",
-        ("screenshot-now", "area") => "area",
-        ("screenshot-now", "screen") => "screen",
-        ("screenshot-now", "window") => "window",
-        ("osd", "brightness-up") => "brightness-up",
-        ("osd", "brightness-down") => "brightness-down",
-        ("settings", "network") => "network",
-        ("settings", "sound") => "sound",
-        ("settings", "display") => "display",
+/// Settings page names from the command line (`apogee settings keyboard`) whose page id differs.
+fn settings_page(command: &str, argument: &str) -> String {
+    let page = match (command, argument) {
         ("settings", "keyboard") => "input",
-        ("settings", "power") => "power",
-        ("settings", "appearance") => "appearance",
         ("settings", "panel") => "panel_dock",
-        ("settings", "windows") => "windows",
-        ("settings", "notifications") => "notifications",
-        ("settings", "shortcuts") => "shortcuts",
-        ("settings", "apps") => "apps",
-        ("settings", "time") => "time",
         ("settings", "users") => "user",
-        ("settings", "storage") => "storage",
-        ("settings", "updates") => "updates",
-        ("settings", "about") => "about",
         (_, a) => a,
     };
-    (p.to_string(), a.to_string())
+    page.to_string()
 }

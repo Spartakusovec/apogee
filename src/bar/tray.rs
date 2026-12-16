@@ -93,10 +93,10 @@ fn start_watchers(s: &gio::DBusConnection) {
         return;
     }
     // waits in the queue while waybar is the watcher
-    let id_owner = gio::bus_own_name_on_connection(s, WATCHER, gio::BusNameOwnerFlags::ALLOW_REPLACEMENT | gio::BusNameOwnerFlags::REPLACE, |s, _| {
+    // only an id (nothing to drop): the name stays owned for the daemon's whole life
+    gio::bus_own_name_on_connection(s, WATCHER, gio::BusNameOwnerFlags::ALLOW_REPLACEMENT | gio::BusNameOwnerFlags::REPLACE, |s, _| {
         let _ = s.emit_signal(None, "/StatusNotifierWatcher", WATCHER, "StatusNotifierHostRegistered", None);
     }, |_, _| {});
-    std::mem::forget(id_owner);
     // the app ended: remove the icon
     let subscription = s.subscribe_to_signal(Some("org.freedesktop.DBus"), Some("org.freedesktop.DBus"), Some("NameOwnerChanged"), Some("/org/freedesktop/DBus"), None, gio::DBusSignalFlags::NONE, |sig| {
         if let Some((name, _, new)) = sig.parameters.get::<(String, String, String)>() {
@@ -226,7 +226,7 @@ fn load(service: &str, path: &str) {
 fn texture(pixmaps: &[(i32, i32, Vec<u8>)]) -> Option<gtk::gdk::MemoryTexture> {
     let (s, v, data) = pixmaps.iter().filter(|(s, v, d)| *s > 0 && *v > 0 && d.len() >= (*s * *v * 4) as usize).min_by_key(|(s, _, _)| (s - SIZE * 2).abs())?;
     let mut rgba = Vec::with_capacity(data.len());
-    for px in data.chunks_exact(4) {
+    for px in data.as_chunks::<4>().0 {
         rgba.extend_from_slice(&[px[1], px[2], px[3], px[0]]);
     }
     Some(gtk::gdk::MemoryTexture::new(*s, *v, gtk::gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(rgba), (*s * 4) as usize))
@@ -257,9 +257,9 @@ fn show_menu(service: &str, path_menu: &str, wrapper: &gtk::Box) {
         s2.call(Some(&sl), &cm, "com.canonical.dbusmenu", "GetLayout", Some(&(0i32, -1i32, Vec::<String>::new()).to_variant()), None, gio::DBusCallFlags::NONE, 2000, gio::Cancellable::NONE, move |v| {
             let Ok(v) = v else { return };
             // (u, (ia{sv}av))
-            let koren = v.child_value(1);
+            let root = v.child_value(1);
             let action = gio::SimpleActionGroup::new();
-            let menu = build(&koren, &action, &col2, &cm2);
+            let menu = build(&root, &action, &col2, &cm2);
             let pop = gtk::PopoverMenu::from_model(Some(&menu));
             pop.add_css_class("tray-menu");
             pop.set_has_arrow(false);
@@ -278,12 +278,12 @@ fn show_menu(service: &str, path_menu: &str, wrapper: &gtk::Box) {
 fn build(node: &Variant, action: &gio::SimpleActionGroup, service: &str, path: &str) -> gio::Menu {
     let menu = gio::Menu::new();
     let mut section = gio::Menu::new();
-    let deti = node.child_value(2);
-    for i in 0..deti.n_children() {
-        let dite = deti.child_value(i);
-        let dite = dite.as_variant().unwrap_or(dite);
-        let id: i32 = dite.child_value(0).get().unwrap_or(0);
-        let properties: HashMap<String, Variant> = dite.child_value(1).get().unwrap_or_default();
+    let children = node.child_value(2);
+    for i in 0..children.n_children() {
+        let child = children.child_value(i);
+        let child = child.as_variant().unwrap_or(child);
+        let id: i32 = child.child_value(0).get().unwrap_or(0);
+        let properties: HashMap<String, Variant> = child.child_value(1).get().unwrap_or_default();
         let text = |k: &str| properties.get(k).and_then(|v| v.str().map(String::from)).unwrap_or_default();
         if properties.get("visible").and_then(|v| v.get::<bool>()) == Some(false) {
             continue;
@@ -300,7 +300,7 @@ fn build(node: &Variant, action: &gio::SimpleActionGroup, service: &str, path: &
         let name_action = format!("p{id}");
         let allowed = properties.get("enabled").and_then(|v| v.get::<bool>()).unwrap_or(true);
         if text("children-display") == "submenu" {
-            section.append_submenu(Some(&label), &build(&dite, action, service, path));
+            section.append_submenu(Some(&label), &build(&child, action, service, path));
             continue;
         }
         let switcher = !text("toggle-type").is_empty();

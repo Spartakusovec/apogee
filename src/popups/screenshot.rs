@@ -12,8 +12,8 @@ use crate::recording;
 
 /// A row of toggle buttons, the selected one is lit.
 fn choice(options: &[(&str, &'static str)], selected: &str, on_change: impl Fn(&'static str) + 'static) -> gtk::Box {
-    let rada = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    rada.set_homogeneous(true);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    row.set_homogeneous(true);
     let on_change = Rc::new(on_change);
     for (text, value) in options {
         let b = gtk::Button::with_label(text);
@@ -31,9 +31,9 @@ fn choice(options: &[(&str, &'static str)], selected: &str, on_change: impl Fn(&
             b.add_css_class("enabled");
             on_change(value);
         });
-        rada.append(&b);
+        row.append(&b);
     }
-    rada
+    row
 }
 
 fn save(choices: &RefCell<Value>, key: &str, value: Value) {
@@ -48,10 +48,10 @@ pub fn fill(o: &Rc<Popup>, kind: &str) {
         o.panel.append(&title("Recording the screen", &format!("{}:{:02} so far · saved to Videos → Recordings", s / 60, s % 60)));
         let stop = gtk::Button::with_label("Stop recording");
         stop.add_css_class("main-action");
-        let slaby = Rc::downgrade(o);
+        let weak = Rc::downgrade(o);
         stop.connect_clicked(move |_| {
             recording::stop();
-            if let Some(o) = slaby.upgrade() {
+            if let Some(o) = weak.upgrade() {
                 o.close();
             }
         });
@@ -78,8 +78,8 @@ pub fn fill(o: &Rc<Popup>, kind: &str) {
             recording.set(d == "recording");
             if let Some(o) = o.upgrade() {
                 // switch the visible choices
-                let mut dite = o.panel.first_child();
-                while let Some(w) = dite {
+                let mut child = o.panel.first_child();
+                while let Some(w) = child {
                     if w.has_css_class("only-screenshot") {
                         w.set_visible(d == "screenshot");
                     }
@@ -91,7 +91,7 @@ pub fn fill(o: &Rc<Popup>, kind: &str) {
                             b.set_label(if d == "screenshot" { "Take screenshot" } else { "Start recording" });
                         }
                     }
-                    dite = w.next_sibling();
+                    child = w.next_sibling();
                 }
                 o.recompute();
             }

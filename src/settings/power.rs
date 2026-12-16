@@ -54,8 +54,8 @@ pub fn create() -> gtk::Widget {
         }
         if let (Some(full), Some(original)) = (read(&format!("{BAT}/energy_full")), read(&format!("{BAT}/energy_full_design"))) {
             let health = full / original * 100.0;
-            let rada = if health < 80.0 { "  ·  Battery care below helps it last longer" } else { "" };
-            add_row(&card, "\u{f21e}", &format!("Battery health {health:.0} %"), &format!("Holds {:.0} Wh of the original {:.0} Wh{rada}", full / 1e6, original / 1e6), None);
+            let tip = if health < 80.0 { "  ·  Battery care below helps it last longer" } else { "" };
+            add_row(&card, "\u{f21e}", &format!("Battery health {health:.0} %"), &format!("Holds {:.0} Wh of the original {:.0} Wh{tip}", full / 1e6, original / 1e6), None);
         }
     } else {
         add_row(&card, "", "No battery found", "", None);

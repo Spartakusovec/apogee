@@ -21,7 +21,7 @@ struct Data {
     total: u64,
     free: u64,
     items: Vec<(&'static str, &'static str, String, u64)>,
-    kos: u64,
+    trash: u64,
     thumbnails: u64,
     dnf: u64,
 }
@@ -61,7 +61,7 @@ fn load() -> Data {
         total: c.first().copied().unwrap_or(0),
         free: c.get(1).copied().unwrap_or(0),
         items,
-        kos: size(&d.join(".local/share/Trash").to_string_lossy()),
+        trash: size(&d.join(".local/share/Trash").to_string_lossy()),
         thumbnails: size(&d.join(".cache/thumbnails").to_string_lossy()),
         dnf: size("/var/cache/libdnf5"),
     }
@@ -123,9 +123,9 @@ fn show(s: &gtk::Box, d: &Data) {
     }
 
     let card = group(s, "Free up space", "");
-    let kos = button("Empty", false, || cleanup("gio", &["trash", "--empty"], "Trash emptied"));
-    kos.set_sensitive(d.kos > 0);
-    add_row(&card, "\u{f1f8}", "Trash", &readable(d.kos), Some(kos.upcast_ref()));
+    let trash = button("Empty", false, || cleanup("gio", &["trash", "--empty"], "Trash emptied"));
+    trash.set_sensitive(d.trash > 0);
+    add_row(&card, "\u{f1f8}", "Trash", &readable(d.trash), Some(trash.upcast_ref()));
     let thumbnails = button("Clear", false, || {
         let p = home().join(".cache/thumbnails");
         let _ = std::fs::remove_dir_all(&p);

@@ -73,10 +73,10 @@ fn show(o: &Rc<Popup>, v: &Value) {
         o.panel.append(&install);
     }
 
-    let dole = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let k = label(&when(time), &["dim"]);
     k.set_hexpand(true);
-    dole.append(&k);
+    bottom.append(&k);
     let again = gtk::Button::with_label(if updates::checking() { "Checking…" } else { "Check now" });
     again.add_css_class("link");
     let weak = Rc::downgrade(o);
@@ -92,7 +92,7 @@ fn show(o: &Rc<Popup>, v: &Value) {
             }
         });
     });
-    dole.append(&again);
-    o.panel.append(&dole);
+    bottom.append(&again);
+    o.panel.append(&bottom);
     o.recompute();
 }

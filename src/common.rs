@@ -37,16 +37,16 @@ pub fn settings(key: &str) -> serde_json::Value {
 
 pub fn save_settings(key: &str, value: serde_json::Value) {
     let file = file_settings();
-    let mut vse = std::fs::read_to_string(&file)
+    let mut all_settings = std::fs::read_to_string(&file)
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .filter(|v| v.is_object())
         .unwrap_or_else(|| serde_json::json!({}));
-    vse[key] = value;
+    all_settings[key] = value;
     if let Some(folder) = file.parent() {
         let _ = std::fs::create_dir_all(folder);
     }
-    let _ = std::fs::write(file, serde_json::to_string_pretty(&vse).unwrap_or_default());
+    let _ = std::fs::write(file, serde_json::to_string_pretty(&all_settings).unwrap_or_default());
 }
 
 /// Runs a command and returns its output (trimmed).
@@ -61,11 +61,11 @@ pub fn command(program: &str, args: &[&str]) -> String {
 
 /// Runs several commands at once and returns their outputs (waits only for the slowest one).
 pub fn current(commands: &[(&str, &[&str])]) -> Vec<String> {
-    let deti: Vec<_> = commands
+    let children: Vec<_> = commands
         .iter()
         .map(|(program, args)| Command::new(program).args(*args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok())
         .collect();
-    deti.into_iter()
+    children.into_iter()
         .map(|d| {
             d.and_then(|d| d.wait_with_output().ok())
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -96,7 +96,7 @@ pub fn dbus_property(system: bool, target: &str, path: &str, interface: &str, na
 }
 
 /// All properties of an interface over D-Bus (empty when that fails).
-pub fn dbus_vse(system: bool, target: &str, path: &str, interface: &str) -> std::collections::HashMap<String, glib::Variant> {
+pub fn dbus_all(system: bool, target: &str, path: &str, interface: &str) -> std::collections::HashMap<String, glib::Variant> {
     let typ = if system { gtk::gio::BusType::System } else { gtk::gio::BusType::Session };
     gtk::gio::bus_get_sync(typ, gtk::gio::Cancellable::NONE)
         .ok()
@@ -133,7 +133,7 @@ pub struct Battery {
 }
 
 pub fn battery() -> Option<Battery> {
-    let m = dbus_vse(true, "org.freedesktop.UPower", "/org/freedesktop/UPower/devices/battery_BAT0", "org.freedesktop.UPower.Device");
+    let m = dbus_all(true, "org.freedesktop.UPower", "/org/freedesktop/UPower/devices/battery_BAT0", "org.freedesktop.UPower.Device");
     let d = |k: &str| m.get(k).and_then(|v| v.get::<f64>()).unwrap_or(0.0);
     let x = |k: &str| m.get(k).and_then(|v| v.get::<i64>()).unwrap_or(0);
     Some(Battery {
@@ -220,7 +220,7 @@ pub fn set_anchor(center: f64, width_screen: i32) {
 }
 
 /// The popup horizontally under the module (centre under centre), but fully on screen.
-fn place_pod(window: &gtk::Window, center: f64, width_screen: i32, width: i32) {
+fn place_under(window: &gtk::Window, center: f64, width_screen: i32, width: i32) {
     let left = (center - width as f64 / 2.0).round() as i32;
     window.set_margin(Edge::Left, left.clamp(8, (width_screen - width - 8).max(8)));
 }
@@ -251,7 +251,7 @@ impl Popup {
             // (show() works out the exact position from the measured width, before showing)
             (Some((center, screen)), _) => {
                 window.set_anchor(Edge::Left, true);
-                place_pod(&window, center, screen, width + 38);
+                place_under(&window, center, screen, width + 38);
             }
             (None, Placement::Right) => {
                 window.set_anchor(Edge::Right, true);
@@ -282,10 +282,10 @@ impl Popup {
 
         // Esc closes
         let keys = gtk::EventControllerKey::new();
-        let slaby = Rc::downgrade(&o);
+        let weak = Rc::downgrade(&o);
         keys.connect_key_pressed(move |_, key, _, _| {
             if key == gtk::gdk::Key::Escape {
-                if let Some(o) = slaby.upgrade() {
+                if let Some(o) = weak.upgrade() {
                     o.close();
                 }
                 return glib::Propagation::Stop;
@@ -296,15 +296,15 @@ impl Popup {
 
         // close when the mouse leaves (with a delay), or when it never gets into the popup
         let mouse = gtk::EventControllerMotion::new();
-        let slaby = Rc::downgrade(&o);
+        let weak = Rc::downgrade(&o);
         mouse.connect_enter(move |_, _, _| {
-            if let Some(o) = slaby.upgrade() {
+            if let Some(o) = weak.upgrade() {
                 o.cancel_closing();
             }
         });
-        let slaby = Rc::downgrade(&o);
+        let weak = Rc::downgrade(&o);
         mouse.connect_leave(move |_| {
-            if let Some(o) = slaby.upgrade() {
+            if let Some(o) = weak.upgrade() {
                 if !o.keep_open.get() {
                     o.close_after(900);
                 }
@@ -321,7 +321,7 @@ impl Popup {
         if let Some((center, screen)) = self.anchor {
             let (_, width, _, _) = self.window.measure(gtk::Orientation::Horizontal, -1);
             if width > 0 {
-                place_pod(&self.window, center, screen, width);
+                place_under(&self.window, center, screen, width);
             }
         }
         self.window.present();
@@ -363,9 +363,9 @@ impl Popup {
 
     fn close_after(self: &Rc<Self>, ms: u64) {
         self.cancel_closing();
-        let slaby = Rc::downgrade(self);
+        let weak = Rc::downgrade(self);
         let id = glib::timeout_add_local_once(Duration::from_millis(ms), move || {
-            if let Some(o) = slaby.upgrade() {
+            if let Some(o) = weak.upgrade() {
                 o.closer.replace(None);
                 o.close();
             }
@@ -400,8 +400,8 @@ impl Popup {
     }
 
     pub fn clear_content(&self) {
-        while let Some(dite) = self.panel.first_child() {
-            self.panel.remove(&dite);
+        while let Some(child) = self.panel.first_child() {
+            self.panel.remove(&child);
         }
         self.state_lbl.replace(None);
     }
@@ -410,9 +410,9 @@ impl Popup {
 /// Takes the children out of every Box and Grid (from the leaves up): widgets without a parent are freed
 /// together with their closures, which lets go of the popup data they hold.
 fn parse(w: &gtk::Widget) {
-    let mut dite = w.first_child();
-    while let Some(d) = dite {
-        dite = d.next_sibling();
+    let mut child = w.first_child();
+    while let Some(d) = child {
+        child = d.next_sibling();
         parse(&d);
     }
     if let Some(b) = w.downcast_ref::<gtk::Box>() {
@@ -478,10 +478,10 @@ pub fn link(o: &Rc<Popup>, text: &str, program: &'static str, args: &'static [&'
     let b = gtk::Button::with_label(text);
     b.add_css_class("link");
     b.set_halign(gtk::Align::Start);
-    let slaby = Rc::downgrade(o);
+    let weak = Rc::downgrade(o);
     b.connect_clicked(move |_| {
         background(program, args);
-        if let Some(o) = slaby.upgrade() {
+        if let Some(o) = weak.upgrade() {
             o.close();
         }
     });
@@ -493,9 +493,9 @@ pub fn link_settings(o: &Rc<Popup>, text: &str, page: &'static str) -> gtk::Butt
     let b = gtk::Button::with_label(text);
     b.add_css_class("link");
     b.set_halign(gtk::Align::Start);
-    let slaby = Rc::downgrade(o);
+    let weak = Rc::downgrade(o);
     b.connect_clicked(move |_| {
-        if let Some(o) = slaby.upgrade() {
+        if let Some(o) = weak.upgrade() {
             o.close();
         }
         glib::idle_add_local_once(move || crate::settings::open(page));
@@ -525,9 +525,9 @@ pub fn row(char: &str, text: &str, right: &str, active: bool, action: impl Fn() 
         b.add_css_class("active");
     }
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let ik = icon(char, "icon");
-    ik.set_size_request(22, -1);
-    content.append(&ik);
+    let icon_widget = icon(char, "icon");
+    icon_widget.set_size_request(22, -1);
+    content.append(&icon_widget);
     let t = label(text, &[]);
     t.set_hexpand(true);
     t.set_ellipsize(gtk::pango::EllipsizeMode::End);

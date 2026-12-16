@@ -64,7 +64,7 @@ pub fn start(work: u64, break_time: u64) {
     to_panel();
 }
 
-pub fn pause_nebo_resume() {
+pub fn pause_or_resume() {
     STATE.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
             match s.paused.take() {

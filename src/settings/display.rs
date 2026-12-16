@@ -57,9 +57,9 @@ pub fn create() -> gtk::Widget {
     let mode = conf.get("mode").cloned().unwrap_or_else(|| "sunset".into());
     let temperature: f64 = conf.get("temperature").and_then(|t| t.parse().ok()).unwrap_or(4000.0);
     let card = group(&s, "Night light", "Warmer colors in the evening are easier on the eyes and help you fall asleep.");
-    switch_row(&card, "Night light", "", mode != "off", |zap| {
+    switch_row(&card, "Night light", "", mode != "off", |on| {
         crate::common::background(&crate::common::scripts().join("night-light.sh").to_string_lossy(), &["toggle"]);
-        super::notify(if zap { "Night light on" } else { "Night light off" });
+        super::notify(if on { "Night light on" } else { "Night light off" });
         glib::timeout_add_local_once(Duration::from_millis(300), || super::refresh("display"));
     });
     if mode != "off" {
@@ -86,11 +86,11 @@ pub fn create() -> gtk::Widget {
             if o2.root().is_none() {
                 return;
             }
-            let vice = outputs.len() > 1;
+            let several = outputs.len() > 1;
             for v in &outputs {
-                screen(&o2, v, vice);
+                screen(&o2, v, several);
             }
-            if !vice {
+            if !several {
                 let k = group(&o2, "", "");
                 add_row(&k, "\u{f26c}", "External monitor", "Plug in a monitor over HDMI and it shows up here.", None);
             }
@@ -99,7 +99,7 @@ pub fn create() -> gtk::Widget {
     s.upcast()
 }
 
-fn screen(page: &gtk::Box, v: &Value, vice: bool) {
+fn screen(page: &gtk::Box, v: &Value, several: bool) {
     let name = v["name"].as_str().unwrap_or("").to_string();
     let builtin = name.starts_with("eDP");
     let title = if builtin {
@@ -110,7 +110,7 @@ fn screen(page: &gtk::Box, v: &Value, vice: bool) {
     };
     let enabled = v["active"].as_bool().unwrap_or(true);
     let card = group(page, &title, "");
-    if vice {
+    if several {
         let j = name.clone();
         switch_row(&card, "Use this display", "", enabled, move |z| {
             sway_conf::set(&format!("output {j}"), if z { "enable" } else { "disable" });
@@ -130,7 +130,7 @@ fn screen(page: &gtk::Box, v: &Value, vice: bool) {
     // resolution and refresh rate
     let modes: Vec<(i64, i64, i64)> = {
         let mut r: Vec<(i64, i64, i64)> = v["modes"].as_array().map(|m| m.iter().map(|m| (m["width"].as_i64().unwrap_or(0), m["height"].as_i64().unwrap_or(0), m["refresh"].as_i64().unwrap_or(0))).collect()).unwrap_or_default();
-        r.sort_by(|a, b| (b.0 * b.1, b.2).cmp(&(a.0 * a.1, a.2)));
+        r.sort_by_key(|m| std::cmp::Reverse((m.0 * m.1, m.2)));
         r.dedup();
         r
     };

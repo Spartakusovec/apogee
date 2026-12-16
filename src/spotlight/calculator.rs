@@ -191,17 +191,17 @@ impl Parser {
 }
 
 /// Is it an expression (at least one operator or function), not just a number or a word?
-fn looks_jako_example(text: &str) -> bool {
-    let ma_digit = text.chars().any(|c| c.is_ascii_digit()) || text.contains("pi") || text.contains('π');
-    let ma_operator = text.chars().any(|c| "+-−*×·/÷^%!(".contains(c))
+fn looks_like_example(text: &str) -> bool {
+    let has_digit = text.chars().any(|c| c.is_ascii_digit()) || text.contains("pi") || text.contains('π');
+    let has_operator = text.chars().any(|c| "+-−*×·/÷^%!(".contains(c))
         || ["sqrt", "sin", "cos", "tan", "ln", "log", "abs", "round", "exp"].iter().any(|f| text.to_lowercase().contains(f));
-    ma_digit && ma_operator
+    has_digit && has_operator
 }
 
 /// The result of the expression, or None when it isn't one.
 pub fn compute(text: &str) -> Option<f64> {
     let text = text.trim().trim_end_matches('=');
-    if !looks_jako_example(text) {
+    if !looks_like_example(text) {
         return None;
     }
     let mut p = Parser { chars: text.chars().collect(), i: 0 };
@@ -224,7 +224,7 @@ pub fn format(x: f64, comma: bool) -> String {
 }
 
 #[cfg(test)]
-mod testy {
+mod tests {
     use super::*;
 
     #[test]

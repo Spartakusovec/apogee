@@ -89,7 +89,8 @@ pub fn start() {
     // gio-rs's bus_watch_name panics when the connection closes)
     register(&s);
     #[allow(deprecated)]
-    let subscription = s.signal_subscribe(
+    // only an id (nothing to drop): the subscription stays for the daemon's whole life
+    s.signal_subscribe(
         Some("org.freedesktop.DBus"),
         Some("org.freedesktop.DBus"),
         Some("NameOwnerChanged"),
@@ -99,12 +100,11 @@ pub fn start() {
         |s, _, _, _, _, params| {
             if let Some((_, _, new)) = params.get::<(String, String, String)>() {
                 if !new.is_empty() {
-                    register(&s);
+                    register(s);
                 }
             }
         },
     );
-    std::mem::forget(subscription);
 }
 
 fn register(s: &gio::DBusConnection) {

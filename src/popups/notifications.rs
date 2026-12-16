@@ -10,6 +10,9 @@ use serde_json::{json, Value};
 
 use crate::common::*;
 
+/// a quick button: icon, name, what a click does, whether it is on
+type QuickButton = (&'static str, &'static str, Box<dyn Fn()>, bool);
+
 fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
@@ -46,27 +49,27 @@ fn dnd_enabled() -> bool {
 struct Notification {
     o: Rc<Popup>,
     list: gtk::Box,
-    clear_vse: gtk::Button,
+    clear_all: gtk::Button,
 }
 
 pub fn fill(o: &Rc<Popup>) {
     // quick buttons, two rows of four
-    let rada = gtk::Grid::new();
-    rada.set_column_homogeneous(true);
-    rada.set_column_spacing(8);
-    rada.set_row_spacing(8);
+    let row = gtk::Grid::new();
+    row.set_column_homogeneous(true);
+    row.set_column_spacing(8);
+    row.set_row_spacing(8);
     // what's on is lit: Wi-Fi, Bluetooth, night light, power saver
-    let noc_enabled = night_mode();
+    let night_enabled = night_mode();
     let wifi_enabled = wifi_enabled();
     let bt_enabled = bluetooth_enabled();
     let saver = mode_power() == "power-saver";
     let open = |kind: &'static str| move || {
         glib::idle_add_local_once(move || crate::popups::toggle(kind));
     };
-    let buttons: Vec<(&str, &str, Box<dyn Fn()>, bool)> = vec![
+    let buttons: Vec<QuickButton> = vec![
         ("\u{f1eb}", "Wi-Fi", Box::new(open("wifi")), wifi_enabled),
         ("\u{f293}", "Bluetooth", Box::new(open("bluetooth")), bt_enabled),
-        ("\u{f186}", "Night light", Box::new(|| background(&scripts().join("night-light.sh").to_string_lossy(), &["toggle"])), noc_enabled),
+        ("\u{f186}", "Night light", Box::new(|| background(&scripts().join("night-light.sh").to_string_lossy(), &["toggle"])), night_enabled),
         ("\u{f06c}", "Battery and power mode", Box::new(open("battery")), saver),
         ("\u{f030}", "Screenshot", Box::new(open("screenshot")), false),
         ("\u{f03d}", "Screen recording", Box::new(open("recording")), crate::recording::recording()),
@@ -94,9 +97,9 @@ pub fn fill(o: &Rc<Popup>) {
                 }
             }
         });
-        rada.attach(&b, (i % 4) as i32, (i / 4) as i32, 1, 1);
+        row.attach(&b, (i % 4) as i32, (i / 4) as i32, 1, 1);
     }
-    o.panel.append(&rada);
+    o.panel.append(&row);
 
     // Do Not Disturb
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -135,19 +138,19 @@ pub fn fill(o: &Rc<Popup>) {
     let n = label("Notifications", &["title"]);
     n.set_hexpand(true);
     header.append(&n);
-    let clear_vse = gtk::Button::with_label("Clear all");
-    clear_vse.add_css_class("link");
-    header.append(&clear_vse);
+    let clear_all = gtk::Button::with_label("Clear all");
+    clear_all.add_css_class("link");
+    header.append(&clear_all);
     o.panel.append(&header);
     let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
     o.panel.append(&list);
 
-    let nt = Rc::new(Notification { o: o.clone(), list, clear_vse: clear_vse.clone() });
+    let nt = Rc::new(Notification { o: o.clone(), list, clear_all: clear_all.clone() });
     // weak: the Notification struct holds the button, a strong reference would never be freed
     let nt2 = Rc::downgrade(&nt);
-    clear_vse.connect_clicked(move |_| {
+    clear_all.connect_clicked(move |_| {
         let Some(nt2) = nt2.upgrade() else { return };
-        crate::notifier::clear_vse();
+        crate::notifier::clear_all();
         refresh_bell();
         nt2.draw();
     });
@@ -170,7 +173,7 @@ fn icon_apps(name: &str) -> gtk::Image {
     i
 }
 
-fn pred(time: f64) -> String {
+fn time_ago(time: f64) -> String {
     let diff = now() - time;
     if diff < 60.0 {
         "now".into()
@@ -191,23 +194,23 @@ impl Notification {
             self.list.remove(&d);
         }
         let notifications = load_list();
-        self.clear_vse.set_visible(!notifications.is_empty());
+        self.clear_all.set_visible(!notifications.is_empty());
         if notifications.is_empty() {
             self.list.append(&label("No notifications", &["dim"]));
         }
         for n in notifications.iter().take(7) {
             let card = gtk::Box::new(gtk::Orientation::Horizontal, 12);
             card.add_css_class("notifications");
-            let ik = icon_apps(n["app_icon"].as_str().or(n["desktop_entry"].as_str()).unwrap_or(""));
-            ik.set_valign(gtk::Align::Start);
-            card.append(&ik);
+            let icon_widget = icon_apps(n["app_icon"].as_str().or(n["desktop_entry"].as_str()).unwrap_or(""));
+            icon_widget.set_valign(gtk::Align::Start);
+            card.append(&icon_widget);
             let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
             texts.set_hexpand(true);
             let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             let apps = label(n["app_name"].as_str().unwrap_or(""), &["dim"]);
             apps.set_hexpand(true);
             top.append(&apps);
-            top.append(&label(&pred(n["time"].as_f64().unwrap_or(now())), &["dim"]));
+            top.append(&label(&time_ago(n["time"].as_f64().unwrap_or(now())), &["dim"]));
             let close = gtk::Button::with_label("\u{f00d}");
             close.add_css_class("close");
             let (id, nt) = (n["id"].as_i64().unwrap_or(0), self.clone());

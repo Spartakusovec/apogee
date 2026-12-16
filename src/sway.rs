@@ -109,8 +109,8 @@ fn find<'a>(node: &'a Node, condition: &dyn Fn(&Node) -> bool) -> Option<&'a Nod
 /// Name of the active app at the left of the bar, like on a Mac (click = window menu).
 /// Hidden on an empty workspace.
 fn apps_to_panel(sway: &mut Connection) {
-    let Ok(strom) = sway.get_tree() else { return };
-    match find(&strom, &|n| n.focused && n.pid.is_some()) {
+    let Ok(tree) = sway.get_tree() else { return };
+    match find(&tree, &|n| n.focused && n.pid.is_some()) {
         Some(window) => {
             let name = crate::apps::info(&app_id(window)).name;
             publish(
@@ -160,7 +160,7 @@ fn icon_on_workspace(app: &str) -> &'static str {
 }
 
 /// Workspaces as in the bar: 1–4 always, others only when they exist, sorted by number.
-fn names_ploch(workspaces: &[swayipc::Workspace]) -> Vec<String> {
+fn workspace_names(workspaces: &[swayipc::Workspace]) -> Vec<String> {
     let mut names: Vec<String> = (1..=4).map(|n| n.to_string()).collect();
     for p in workspaces {
         if !names.contains(&p.name) {
@@ -178,7 +178,7 @@ pub fn workspace_next_to(next: bool) {
     let Ok(mut sway) = Connection::new() else { return };
     let Ok(workspaces) = sway.get_workspaces() else { return };
     let Some(now) = workspaces.iter().find(|p| p.focused) else { return };
-    let names = names_ploch(&workspaces);
+    let names = workspace_names(&workspaces);
     let Some(i) = names.iter().position(|j| *j == now.name) else { return };
     let target = if next { names.get(i + 1) } else { i.checked_sub(1).and_then(|i| names.get(i)) };
     if let Some(target) = target {
@@ -188,7 +188,7 @@ pub fn workspace_next_to(next: bool) {
 
 /// Workspaces in the bar: 1–4 always, others only when they exist; each with the icons of its windows.
 fn workspaces_to_panel(sway: &mut Connection) {
-    let (Ok(strom), Ok(workspaces)) = (sway.get_tree(), sway.get_workspaces()) else { return };
+    let (Ok(tree), Ok(workspaces)) = (sway.get_tree(), sway.get_workspaces()) else { return };
     let mut nodes: Vec<&Node> = Vec::new();
     fn find<'a>(n: &'a Node, v: &mut Vec<&'a Node>) {
         if n.node_type == NodeType::Workspace {
@@ -199,13 +199,13 @@ fn workspaces_to_panel(sway: &mut Connection) {
             find(d, v);
         }
     }
-    find(&strom, &mut nodes);
+    find(&tree, &mut nodes);
     let mut list: Vec<serde_json::Value> = Vec::new();
-    for name in names_ploch(&workspaces) {
+    for name in workspace_names(&workspaces) {
         let p = workspaces.iter().find(|p| p.name == name);
         let mut icons: Vec<&str> = Vec::new();
         if let Some(node) = nodes.iter().find(|u| u.name.as_deref() == Some(name.as_str())) {
-            fn windows<'a>(n: &'a Node, v: &mut Vec<String>) {
+            fn windows(n: &Node, v: &mut Vec<String>) {
                 if n.pid.is_some() {
                     v.push(n.app_id.clone().or_else(|| n.window_properties.as_ref().and_then(|w| w.class.clone())).unwrap_or_default());
                 }
@@ -273,8 +273,8 @@ fn tiling_to_panel(sway: &mut Connection) {
 /// A new window on a tiled workspace is tiled too. Exceptions: dialogs and small windows
 /// and a second window of the same app (usually a dialog, e.g. a file chooser) stay floating.
 fn new_window(sway: &mut Connection, window: &Node) {
-    let Ok(strom) = sway.get_tree() else { return };
-    let Some(workspace) = find(&strom, &|n| n.node_type == NodeType::Workspace && find(n, &|d| d.id == window.id).is_some()) else {
+    let Ok(tree) = sway.get_tree() else { return };
+    let Some(workspace) = find(&tree, &|n| n.node_type == NodeType::Workspace && find(n, &|d| d.id == window.id).is_some()) else {
         return;
     };
     if !workspace_tiling(workspace.name.as_deref().unwrap_or("")) {
@@ -312,7 +312,7 @@ pub struct Window {
 
 /// Windows from all workspaces: the active one first, then by last use.
 pub fn windows() -> Vec<Window> {
-    let Ok(strom) = Connection::new().and_then(|mut c| c.get_tree()) else {
+    let Ok(tree) = Connection::new().and_then(|mut c| c.get_tree()) else {
         return Vec::new();
     };
     let mut result = Vec::new();
@@ -340,11 +340,11 @@ pub fn windows() -> Vec<Window> {
                 active: node.focused,
             });
         }
-        for dite in node.nodes.iter().chain(node.floating_nodes.iter()) {
-            walk(dite, &workspace, result);
+        for child in node.nodes.iter().chain(node.floating_nodes.iter()) {
+            walk(child, &workspace, result);
         }
     }
-    walk(&strom, "", &mut result);
+    walk(&tree, "", &mut result);
     let order = ORDER.lock().unwrap().clone();
     result.sort_by_key(|o| (!o.active, order.iter().position(|&id| id == o.id).unwrap_or(usize::MAX)));
     result

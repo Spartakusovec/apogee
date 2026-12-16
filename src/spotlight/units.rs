@@ -91,7 +91,7 @@ const UNITS: &[(&[&str], Kind, f64, &str)] = &[
 ];
 
 /// Currencies written as a symbol or in Czech
-fn mena(name: &str) -> Option<String> {
+fn currency(name: &str) -> Option<String> {
     let n = name.to_lowercase();
     let code = match n.as_str() {
         "kč" | "kc" | "korun" | "koruny" | "korunu" => "CZK",
@@ -144,18 +144,18 @@ pub fn download_rates() -> bool {
     false
 }
 
-pub struct Prevod {
+pub struct Conversion {
     /// „10 mi = 16,093 km“
     pub title: String,
     /// what gets copied (just the number)
     pub result: String,
     pub description: String,
     /// a currency conversion, but the rates aren't downloaded yet
-    pub ceka_on_rates: bool,
+    pub waits_for_rates: bool,
 }
 
 /// Splits “10km” / “10 km” into the number and the rest.
-fn number_a_rest(text: &str) -> Option<(f64, String)> {
+fn number_and_rest(text: &str) -> Option<(f64, String)> {
     let text = text.trim();
     let end = text.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',' || c == '-')).unwrap_or(text.len());
     if end == 0 {
@@ -166,28 +166,28 @@ fn number_a_rest(text: &str) -> Option<(f64, String)> {
 }
 
 /// “10 km to mi”, “10 km mi”, “100 eur to czk”, “10 eur usd”, and “10 eur” (= to crowns, crowns to euros).
-pub fn convert(query: &str) -> Option<Prevod> {
+pub fn convert(query: &str) -> Option<Conversion> {
     let small = query.to_lowercase();
     let comma = query.contains(',');
     // “<number> <unit> to|in|na|v|do|-> <unit>” (Czech connecting words work too)
-    if let Some((levo, pravo)) = [" to ", " in ", " na ", " v ", " do ", " -> ", " → ", " = ", " into "].iter().find_map(|s| small.split_once(s)) {
-        let (mnozstvi, z) = number_a_rest(levo)?;
-        return prevest_par(mnozstvi, z.trim(), pravo.trim(), comma);
+    if let Some((left, right)) = [" to ", " in ", " na ", " v ", " do ", " -> ", " → ", " = ", " into "].iter().find_map(|s| small.split_once(s)) {
+        let (amount, z) = number_and_rest(left)?;
+        return convert_pair(amount, z.trim(), right.trim(), comma);
     }
     // without a connecting word: “10 eur usd”, “10 km mi” (units can have several words, try every split)
-    let (mnozstvi, rest) = number_a_rest(&small)?;
+    let (amount, rest) = number_and_rest(&small)?;
     let words: Vec<&str> = rest.split_whitespace().collect();
     if words.len() == 1 {
         // a currency alone: to crowns, crowns to euros
-        let a = mena(words[0])?;
+        let a = currency(words[0])?;
         rates().filter(|k| k.contains_key(&a))?;
         let target = if a == "CZK" { "eur" } else { "czk" };
-        return prevest_par(mnozstvi, words[0], target, comma);
+        return convert_pair(amount, words[0], target, comma);
     }
-    (1..words.len()).find_map(|i| prevest_par(mnozstvi, &words[..i].join(" "), &words[i..].join(" "), comma))
+    (1..words.len()).find_map(|i| convert_pair(amount, &words[..i].join(" "), &words[i..].join(" "), comma))
 }
 
-fn prevest_par(mnozstvi: f64, z: &str, on: &str, comma: bool) -> Option<Prevod> {
+fn convert_pair(amount: f64, z: &str, on: &str, comma: bool) -> Option<Conversion> {
     if z.is_empty() || on.is_empty() {
         return None;
     }
@@ -196,48 +196,48 @@ fn prevest_par(mnozstvi: f64, z: &str, on: &str, comma: bool) -> Option<Prevod> 
             return None;
         }
         let result = if a.1 == Kind::Temperature {
-            let on_celsia = match a.2 as i32 {
-                0 => mnozstvi,
-                1 => (mnozstvi - 32.0) * 5.0 / 9.0,
-                _ => mnozstvi - 273.15,
+            let to_celsius = match a.2 as i32 {
+                0 => amount,
+                1 => (amount - 32.0) * 5.0 / 9.0,
+                _ => amount - 273.15,
             };
             match b.2 as i32 {
-                0 => on_celsia,
-                1 => on_celsia * 9.0 / 5.0 + 32.0,
-                _ => on_celsia + 273.15,
+                0 => to_celsius,
+                1 => to_celsius * 9.0 / 5.0 + 32.0,
+                _ => to_celsius + 273.15,
             }
         } else {
-            mnozstvi * a.2 / b.2
+            amount * a.2 / b.2
         };
         let v = format(result, comma);
-        return Some(Prevod {
-            title: format!("{} {} = {v} {}", format(mnozstvi, comma), a.3, b.3),
+        return Some(Conversion {
+            title: format!("{} {} = {v} {}", format(amount, comma), a.3, b.3),
             result: v,
             description: "Unit conversion · Enter copies the result".into(),
-            ceka_on_rates: false,
+            waits_for_rates: false,
         });
     }
-    let (a, b) = (mena(z)?, mena(on)?);
+    let (a, b) = (currency(z)?, currency(on)?);
     let Some(k) = rates() else {
-        return Some(Prevod { title: format!("{} {a} → {b}", format(mnozstvi, comma)), result: String::new(), description: "Loading exchange rates…".into(), ceka_on_rates: true });
+        return Some(Conversion { title: format!("{} {a} → {b}", format(amount, comma)), result: String::new(), description: "Loading exchange rates…".into(), waits_for_rates: true });
     };
-    let (ka, kb) = (k.get(&a)?, k.get(&b)?);
-    let result = (mnozstvi / ka * kb * 100.0).round() / 100.0;
+    let (rate_a, rate_b) = (k.get(&a)?, k.get(&b)?);
+    let result = (amount / rate_a * rate_b * 100.0).round() / 100.0;
     let v = format(result, comma);
-    Some(Prevod {
-        title: format!("{} {a} = {v} {b}", format(mnozstvi, comma)),
+    Some(Conversion {
+        title: format!("{} {a} = {v} {b}", format(amount, comma)),
         result: v,
         description: "Currency (European Central Bank rate) · Enter copies the result".into(),
-        ceka_on_rates: false,
+        waits_for_rates: false,
     })
 }
 
 #[cfg(test)]
-mod testy {
+mod tests {
     use super::*;
 
     #[test]
-    fn prevody() {
+    fn conversions() {
         let p = |t: &str| convert(t).map(|p| p.title);
         assert_eq!(p("10 km to mi").as_deref(), Some("10 km = 6.213711922 mi"));
         assert_eq!(p("5kg na lb").as_deref(), Some("5 kg = 11.02311311 lb"));

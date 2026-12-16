@@ -47,12 +47,12 @@ struct Item {
 
 struct Dock {
     window: gtk::Window,
-    rada: gtk::Box,
+    row: gtk::Box,
     /// strip at the bottom edge while the dock is hidden (a new one every time, see show_zone)
     hot_zone: RefCell<Option<gtk::Window>>,
     /// no window covers the dock
     free: Cell<bool>,
-    mouse_v_dock: Cell<bool>,
+    mouse_in_dock: Cell<bool>,
     menu: Cell<bool>,
     /// shown by hand (mouse at the edge, Super+X), even though a window covers it
     manual: Cell<bool>,
@@ -168,8 +168,8 @@ fn create_hot_zone() -> gtk::Window {
                 }
             }
         });
-        if let Some(stare) = c.replace(Some(id)) {
-            stare.remove();
+        if let Some(old) = c.replace(Some(id)) {
+            old.remove();
         }
     });
     mouse.connect_leave(move |_| {
@@ -191,16 +191,16 @@ pub fn start() {
     window.set_namespace(Some("dock"));
     window.set_anchor(Edge::Bottom, true);
     window.set_margin(Edge::Bottom, MARGIN);
-    let rada = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    rada.set_widget_name("dock");
-    window.set_child(Some(&rada));
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    row.set_widget_name("dock");
+    window.set_child(Some(&row));
 
     let d = Rc::new(Dock {
         window: window.clone(),
-        rada,
+        row,
         hot_zone: RefCell::new(None),
         free: Cell::new(true),
-        mouse_v_dock: Cell::new(false),
+        mouse_in_dock: Cell::new(false),
         menu: Cell::new(false),
         manual: Cell::new(false),
         hide: RefCell::new(None),
@@ -215,13 +215,13 @@ pub fn start() {
     let mouse = gtk::EventControllerMotion::new();
     mouse.connect_enter(|_, _, _| {
         if let Some(d) = dock() {
-            d.mouse_v_dock.set(true);
+            d.mouse_in_dock.set(true);
             d.cancel_hide();
         }
     });
     mouse.connect_leave(|_| {
         if let Some(d) = dock() {
-            d.mouse_v_dock.set(false);
+            d.mouse_in_dock.set(false);
             d.schedule_hide(1000);
         }
     });
@@ -300,7 +300,7 @@ impl Dock {
     }
 
     fn hide_when_in_the_way(&self) {
-        if self.free.get() || self.mouse_v_dock.get() || self.menu.get() || self.manual.get() {
+        if self.free.get() || self.mouse_in_dock.get() || self.menu.get() || self.manual.get() {
             return;
         }
         self.window.set_visible(false);
@@ -335,7 +335,7 @@ impl Dock {
     /// Loads the windows from Sway, redraws the dock (if it changed) and shows / hides it depending on the windows.
     fn refresh(self: &Rc<Self>) {
         let Ok(mut sway) = Connection::new() else { return };
-        let (Ok(strom), Ok(workspaces), Ok(outputs)) = (sway.get_tree(), sway.get_workspaces(), sway.get_outputs()) else { return };
+        let (Ok(tree), Ok(workspaces), Ok(outputs)) = (sway.get_tree(), sway.get_workspaces(), sway.get_outputs()) else { return };
 
         // windows by app, most recently used first
         let mut windows: Vec<(String, Window, i64)> = Vec::new();
@@ -350,7 +350,7 @@ impl Dock {
                 walk(d, v, hidden);
             }
         }
-        walk(&strom, &mut windows, false);
+        walk(&tree, &mut windows, false);
         let order = crate::sway::order();
         let mut by_apps: Vec<(String, Vec<(Window, i64)>)> = Vec::new();
         windows.sort_by_key(|(_, _, id)| *id); // running unpinned apps in the order they were opened
@@ -399,16 +399,16 @@ impl Dock {
         let Some(workspace) = workspaces.iter().find(|p| p.focused) else { return };
         let Some(output) = outputs.iter().find(|o| o.name == workspace.output) else { return };
         let (width, height) = (self.window.width().max(1), self.window.height().max(1));
-        let (width, height) = if self.window.is_visible() { (width, height) } else { (self.rada.preferred_size().1.width(), self.rada.preferred_size().1.height()) };
+        let (width, height) = if self.window.is_visible() { (width, height) } else { (self.row.preferred_size().1.width(), self.row.preferred_size().1.height()) };
         let r = &output.rect;
-        let oblast = (r.x + (r.width - width) / 2, r.y + r.height - height - MARGIN, width, height);
+        let area = (r.x + (r.width - width) / 2, r.y + r.height - height - MARGIN, width, height);
         let ws = workspaces.iter().filter(|p| p.output == workspace.output && p.visible).map(|p| p.name.clone()).collect::<Vec<_>>();
-        fn overlaps(n: &Node, oblast: (i32, i32, i32, i32)) -> bool {
+        fn overlaps(n: &Node, area: (i32, i32, i32, i32)) -> bool {
             let r = &n.rect;
-            if n.pid.is_some() && n.visible != Some(false) && r.x < oblast.0 + oblast.2 && r.x + r.width > oblast.0 && r.y < oblast.1 + oblast.3 && r.y + r.height > oblast.1 {
+            if n.pid.is_some() && n.visible != Some(false) && r.x < area.0 + area.2 && r.x + r.width > area.0 && r.y < area.1 + area.3 && r.y + r.height > area.1 {
                 return true;
             }
-            n.nodes.iter().chain(n.floating_nodes.iter()).any(|d| overlaps(d, oblast))
+            n.nodes.iter().chain(n.floating_nodes.iter()).any(|d| overlaps(d, area))
         }
         fn workspaces_node<'a>(n: &'a Node, names: &[String], v: &mut Vec<&'a Node>) {
             if n.node_type == NodeType::Workspace && n.name.as_ref().is_some_and(|j| names.contains(j)) {
@@ -420,11 +420,11 @@ impl Dock {
             }
         }
         let mut nodes = Vec::new();
-        workspaces_node(&strom, &ws, &mut nodes);
+        workspaces_node(&tree, &ws, &mut nodes);
         let covered = match hiding().as_str() {
             "never" => false,
             "always" => true,
-            _ => nodes.iter().any(|w| overlaps(w, oblast)),
+            _ => nodes.iter().any(|w| overlaps(w, area)),
         };
         self.free.set(!covered);
         if covered {
@@ -435,12 +435,12 @@ impl Dock {
     }
 
     fn rebuild(self: &Rc<Self>, items: &[Item]) {
-        while let Some(d) = self.rada.first_child() {
-            self.rada.remove(&d);
+        while let Some(d) = self.row.first_child() {
+            self.row.remove(&d);
         }
         self.buttons.borrow_mut().clear();
         for p in items {
-            self.rada.append(&self.button(p));
+            self.row.append(&self.button(p));
         }
         // app grid
         let grid = gtk::Button::new();
@@ -473,7 +473,7 @@ impl Dock {
         grid.set_child(Some(&content));
         grid.set_tooltip_text(Some("All apps"));
         grid.connect_clicked(|_| crate::launcher::toggle());
-        self.rada.append(&grid);
+        self.row.append(&grid);
         // otherwise the window keeps its old (bigger) width: a black strip would stay after an app closed
         self.window.set_default_size(1, 1);
     }
@@ -519,9 +519,9 @@ impl Dock {
         b.add_controller(middle);
         let right = gtk::GestureClick::new();
         right.set_button(3);
-        let (key, slaby) = (p.key.clone(), b.downgrade());
+        let (key, weak) = (p.key.clone(), b.downgrade());
         right.connect_released(move |_, _, _, _| {
-            if let (Some(b), Some(p)) = (slaby.upgrade(), current(&key)) {
+            if let (Some(b), Some(p)) = (weak.upgrade(), current(&key)) {
                 let pinned = pinned().contains(&p.key);
                 menu(&b, &p, pinned);
             }
@@ -670,7 +670,7 @@ fn menu(button: &gtk::Button, p: &Item, is_pinned: bool) {
     pop.connect_closed(|pop| {
         if let Some(d) = dock() {
             d.menu.set(false);
-            if !d.mouse_v_dock.get() {
+            if !d.mouse_in_dock.get() {
                 d.schedule_hide(1000);
             }
         }

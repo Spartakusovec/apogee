@@ -63,11 +63,11 @@ fn slider(value: f64, set: impl Fn(f64) + 'static) -> gtk::Box {
         c.set_text(&format!("{v:.0} %"));
         pending.set(Some(v));
         if timer.borrow().is_none() {
-            let (pending, time, nast) = (pending.clone(), timer.clone(), set.clone());
+            let (pending, time, apply) = (pending.clone(), timer.clone(), set.clone());
             let id = glib::timeout_add_local_once(Duration::from_millis(60), move || {
                 time.replace(None);
                 if let Some(v) = pending.take() {
-                    nast(v);
+                    apply(v);
                 }
             });
             timer.replace(Some(id));

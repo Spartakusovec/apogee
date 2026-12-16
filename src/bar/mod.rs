@@ -26,22 +26,24 @@ use serde_json::Value;
 enum Action {
     Popup(&'static str),
     Fn(fn()),
-    Nic,
+    Nothing,
 }
+
+/// scroll up, scroll down
+type Scroll = (fn(), fn());
 
 struct Module {
     id: &'static str,
-    levy: Action,
+    left: Action,
     middle: Action,
     right: Action,
-    /// scroll up, down
-    scroll: Option<(fn(), fn())>,
+    scroll: Option<Scroll>,
     /// fixed tooltip (otherwise from the data, only for modules that have one)
     tooltip: Option<&'static str>,
 }
 
-const fn m(id: &'static str, levy: Action) -> Module {
-    Module { id, levy, middle: Action::Nic, right: Action::Nic, scroll: None, tooltip: None }
+const fn m(id: &'static str, left: Action) -> Module {
+    Module { id, left, middle: Action::Nothing, right: Action::Nothing, scroll: None, tooltip: None }
 }
 
 fn modules_left() -> Vec<Module> {
@@ -101,8 +103,8 @@ const WITH_TOOLTIP: &[&str] = &["tiling", "notifications", "layouts"];
 
 /// Centre of the module in px from the left screen edge and the screen width (for the popup under it).
 fn remember_anchor(w: &gtk::Widget) {
-    let Some(koren) = w.root() else { return };
-    let Some(point) = w.compute_point(&koren, &gtk::graphene::Point::new(w.width() as f32 / 2.0, 0.0)) else { return };
+    let Some(root) = w.root() else { return };
+    let Some(point) = w.compute_point(&root, &gtk::graphene::Point::new(w.width() as f32 / 2.0, 0.0)) else { return };
     let Some(surface) = w.native().and_then(|n| n.surface()) else { return };
     let Some(monitor) = surface.display().monitor_at_surface(&surface) else { return };
     // the bar is 8 px from the left screen edge (start: set_margin)
@@ -116,7 +118,7 @@ fn run(a: Action) {
             glib::idle_add_local_once(move || crate::popups::toggle(kind));
         }
         Action::Fn(f) => f(),
-        Action::Nic => {}
+        Action::Nothing => {}
     }
 }
 
@@ -134,7 +136,7 @@ fn create_module(md: &Module, bar: &Bar) -> gtk::Box {
     let wrapper = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     wrapper.set_widget_name(md.id);
     wrapper.add_css_class("module");
-    if !matches!(md.levy, Action::Nic) {
+    if !matches!(md.left, Action::Nothing) {
         wrapper.add_css_class("clickable");
     }
     let label = gtk::Label::new(None);
@@ -145,12 +147,12 @@ fn create_module(md: &Module, bar: &Bar) -> gtk::Box {
     if let Some(n) = md.tooltip {
         wrapper.set_tooltip_text(Some(n));
     }
-    let (levy, middle, right) = (md.levy, md.middle, md.right);
+    let (left, middle, right) = (md.left, md.middle, md.right);
     let click = gtk::GestureClick::new();
     click.set_button(0);
     click.connect_released(move |g, _, _, _| {
         let action = match g.current_button() {
-            1 => levy,
+            1 => left,
             2 => middle,
             3 => right,
             _ => return,
@@ -355,9 +357,9 @@ impl Bar {
                 l.set_valign(gtk::Align::Center);
                 b.append(&l);
                 let click = gtk::GestureClick::new();
-                let slaby = b.downgrade();
+                let weak = b.downgrade();
                 click.connect_released(move |_, _, _, _| {
-                    if let Some(b) = slaby.upgrade() {
+                    if let Some(b) = weak.upgrade() {
                         crate::sway::command(&format!("workspace \"{}\"", b.widget_name().replace('"', "")));
                     }
                 });

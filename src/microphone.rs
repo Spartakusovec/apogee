@@ -21,7 +21,7 @@ pub fn who_recording() -> Vec<String> {
 
 fn detect() {
     let json = |co: &str| serde_json::from_str::<Value>(&command("pactl", &["-f", "json", "list", co])).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
-    let monitory: Vec<i64> = json("sources")
+    let monitors: Vec<i64> = json("sources")
         .iter()
         .filter(|s| s["name"].as_str().is_some_and(|n| n.ends_with(".monitor")))
         .filter_map(|s| s["index"].as_i64())
@@ -29,7 +29,7 @@ fn detect() {
     let mut apps: Vec<String> = json("source-outputs")
         .iter()
         .filter(|o| !o["corked"].as_bool().unwrap_or(false))
-        .filter(|o| o["source"].as_i64().is_some_and(|s| !monitory.contains(&s)))
+        .filter(|o| o["source"].as_i64().is_some_and(|s| !monitors.contains(&s)))
         .filter(|o| !o["properties"]["application.id"].as_str().unwrap_or("").contains("pavucontrol"))
         .map(|o| o["properties"]["application.name"].as_str().unwrap_or("An app").to_string())
         .collect();

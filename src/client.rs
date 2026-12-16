@@ -6,15 +6,15 @@
 //!                                    window (window menu), clipboard (clipboard history), power
 //!                                    (the same command again closes the popup, another one replaces it)
 //!     apogee osd vol-up|vol-down|vol-mute|brightness-up|brightness-down – keys with an indicator
-//!     apogee maximize [obnovit]  – Super+↑ / Super+↓
+//!     apogee maximize [restore] – maximize / un-maximize the focused window
 //!     apogee tiling              – workspace: floating windows ↔ tiling (button in the bar)
 //!     apogee dock                – show / hide the dock (Super+X)
 //!     apogee launcher            – app grid (button in the dock)
 //!     apogee spotlight [text]    – search apps and files, calculator, conversions (Super+Space)
 //!     apogee style               – reload the colours (after the wallpaper changed)
 //!     apogee alttab | alttab-back – window switcher (Alt+Tab / Alt+Shift+Tab)
-//!     apogee modul <name>        – a bar module as JSON for waybar (old bar)
-//!     apogee notifications-changed – a notification arrived (called by mako), refresh the bell
+//!     apogee module <name>       – a bar module as JSON for waybar (old bar)
+//!     apogee notifications-changed – refresh the bell (when another notification daemon is used)
 //!     apogee dnd [on|off]        – Do Not Disturb: toggle / on / off
 //!     apogee weather-refresh     – download the weather again
 //!     apogee music previous|next|play-pause – player controls
@@ -24,8 +24,7 @@
 //!     apogee screenshot-now area|window|screen – screenshot without a popup (Print Screen)
 //!     apogee record area|window|screen [off|system|microphone] – record the screen
 //!     apogee recording-stop      – stop recording the screen
-//!     apogee check-updates       – zkontrolovat aktualizace hned
-//!     (the old Czech command names still work)
+//!     apogee check-updates       – check for updates now
 //!
 //! This client only sends a message to the daemon over $XDG_RUNTIME_DIR/apogee.sock. It doesn't load GTK,
 //! so it is instant and small. If the daemon isn't running, it starts it.
@@ -43,7 +42,7 @@ fn socket() -> PathBuf {
     PathBuf::from(run).join("apogee.sock")
 }
 
-fn demon() -> PathBuf {
+fn daemon() -> PathBuf {
     std::env::current_exe().map(|j| j.with_file_name("apogee-daemon")).unwrap_or_else(|_| "apogee-daemon".into())
 }
 
@@ -51,7 +50,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("daemon") => {
-            let error = Command::new(demon()).exec();
+            let error = Command::new(daemon()).exec();
             eprintln!("apogee: cannot start the daemon: {error}");
         }
         Some("module") if args.len() == 2 => module(&args[1]),
@@ -71,7 +70,7 @@ fn connect() -> Option<UnixStream> {
     }
     // through setsid: the daemon is not the client's child (no zombie processes when it doesn't start because
     // it already runs) and is outside the bar's process group (restarting the bar doesn't end it)
-    let _ = Command::new("setsid").arg("-f").arg(demon()).stdin(Stdio::null()).stdout(Stdio::null()).status();
+    let _ = Command::new("setsid").arg("-f").arg(daemon()).stdin(Stdio::null()).stdout(Stdio::null()).status();
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(3) {
         std::thread::sleep(Duration::from_millis(50));
@@ -95,7 +94,7 @@ fn module(name: &str) {
     let mut output = std::io::stdout().lock();
     loop {
         if let Some(mut connection) = connect() {
-            if connection.write_all(format!("modul {name}\n").as_bytes()).is_ok() {
+            if connection.write_all(format!("module {name}\n").as_bytes()).is_ok() {
                 let mut buf = [0u8; 4096];
                 loop {
                     let mut f = [

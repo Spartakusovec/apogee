@@ -11,14 +11,14 @@ use crate::common::*;
 const WIDTH: i32 = 172;
 const HEIGHT: i32 = 97;
 
-pub fn folder_tapet() -> PathBuf {
+pub fn wallpaper_folder() -> PathBuf {
     let images = command("xdg-user-dir", &["PICTURES"]);
     let images = if images.is_empty() { home().join("Pictures") } else { PathBuf::from(images) };
     images.join("Wallpapers")
 }
 
 pub fn wallpapers() -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(folder_tapet())
+    let mut v: Vec<PathBuf> = std::fs::read_dir(wallpaper_folder())
         .map(|d| {
             d.flatten()
                 .map(|s| s.path())
@@ -103,7 +103,7 @@ pub fn fill(o: &Rc<Popup>) {
     folder.set_halign(gtk::Align::Start);
     let weak = Rc::downgrade(o);
     folder.connect_clicked(move |_| {
-        let s = folder_tapet();
+        let s = wallpaper_folder();
         let _ = std::fs::create_dir_all(&s);
         background("xdg-open", &[&s.to_string_lossy()]);
         if let Some(o) = weak.upgrade() {

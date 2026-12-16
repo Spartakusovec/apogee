@@ -36,8 +36,8 @@ impl Palette {
     /// #rrggbb → (r, g, b) 0–1 for drawing
     pub fn rgb(&self, name: &str) -> (f64, f64, f64) {
         let h = self.color(name).trim_start_matches('#');
-        let kanal = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("88"), 16).unwrap_or(136) as f64 / 255.0;
-        (kanal(0), kanal(2), kanal(4))
+        let channel = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("88"), 16).unwrap_or(136) as f64 / 255.0;
+        (channel(0), channel(2), channel(4))
     }
 }
 
@@ -315,8 +315,8 @@ pub fn apply() {
     let palette = Palette::load();
     PROVIDER.with(|p| {
         let mut p = p.borrow_mut();
-        if let Some(stary) = p.take() {
-            gtk::style_context_remove_provider_for_display(&display, &stary);
+        if let Some(old) = p.take() {
+            gtk::style_context_remove_provider_for_display(&display, &old);
         }
         let new = gtk::CssProvider::new();
         new.load_from_string(&css(&palette));

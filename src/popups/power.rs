@@ -21,9 +21,9 @@ pub fn fill(o: &Rc<Popup>) {
         ("\u{f011}", "Shut down", || background("systemctl", &["poweroff"])),
     ];
     for (char, text, action) in items {
-        let slaby = Rc::downgrade(o);
+        let weak = Rc::downgrade(o);
         let b = row(char, text, "", false, move || {
-            if let Some(o) = slaby.upgrade() {
+            if let Some(o) = weak.upgrade() {
                 o.close();
             }
             action();

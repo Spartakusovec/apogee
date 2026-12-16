@@ -10,7 +10,7 @@ use gtk::prelude::*;
 
 use crate::common::*;
 
-struct Kalendar {
+struct Calendar {
     o: Rc<Popup>,
     today: NaiveDate,
     month: Cell<NaiveDate>,
@@ -27,7 +27,7 @@ pub fn fill(o: &Rc<Popup>) {
     let name = label("", &["title"]);
     name.set_hexpand(true);
     header.append(&name);
-    let k = Rc::new(Kalendar {
+    let k = Rc::new(Calendar {
         o: o.clone(),
         today,
         month: Cell::new(today.with_day(1).unwrap_or(today)),
@@ -85,7 +85,7 @@ pub fn fill(o: &Rc<Popup>) {
     k.draw();
 }
 
-impl Kalendar {
+impl Calendar {
     fn page(self: &Rc<Self>, step: i32) {
         let m = self.month.get();
         self.month.set(match step {

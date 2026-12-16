@@ -43,7 +43,7 @@ pub fn start_on_background() {
 /// A command from the client that isn't the window switcher.
 pub fn command(kind: &str, argument: &str) {
     match kind {
-        "notifications-change" => notifications::refresh_bell(),
+        "notifications-changed" => notifications::refresh_bell(),
         "dnd" => notifications::set_dnd(match argument {
             "on" => Some(true),
             "off" => Some(false),
@@ -58,10 +58,11 @@ pub fn command(kind: &str, argument: &str) {
         "osd" if argument.starts_with("vol") => crate::osd::volume(argument),
         "osd" => crate::osd::brightness(argument),
         // maximizing is done by the patched Sway; Super+↑/↓ call its commands directly
-        "maximalizovat" => crate::sway::command(if argument == "refresh" { "maximize disable" } else { "maximize enable" }),
+        // `apogee maximize restore` un-maximizes (“refresh” is the old, mistranslated name)
+        "maximize" => crate::sway::command(if matches!(argument, "restore" | "refresh") { "maximize disable" } else { "maximize enable" }),
         "tiling" => crate::sway::toggle_tiling(),
         "dock" => crate::dock::toggle(),
-        // aplikace Settings: `apogee nastaveni [wifi|bluetooth|zvuk|napajeni]`
+        // the Settings app: `apogee settings [page]`
         "settings" => crate::settings::open(argument),
         "launcher" => crate::launcher::toggle(),
         "spotlight" => crate::spotlight::toggle(argument),
@@ -71,15 +72,15 @@ pub fn command(kind: &str, argument: &str) {
             let (mode, sound) = argument.split_once(' ').unwrap_or((argument, "off"));
             crate::recording::record(mode, sound)
         }
-        "updates-check" => crate::updates::check(|_| {}),
+        "check-updates" => crate::updates::check(|_| {}),
         _ => toggle(kind),
     }
 }
 
 pub fn toggle(kind: &str) {
-    if let Some((stary, _, popup)) = OPEN.with(|o| o.borrow_mut().take()) {
+    if let Some((old, _, popup)) = OPEN.with(|o| o.borrow_mut().take()) {
         popup.close();
-        if stary == kind {
+        if old == kind {
             return;
         }
     }

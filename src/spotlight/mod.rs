@@ -278,7 +278,7 @@ fn shorten(path: &Path) -> String {
 }
 
 /// Shows the file in the file manager (Ctrl+Enter).
-fn show_ve_folder(path: &Path) {
+fn show_in_folder(path: &Path) {
     let uri = gio::File::for_path(path).uri().to_string();
     if let Ok(s) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
         s.call(
@@ -325,17 +325,17 @@ fn index_files() -> PathBuf {
 }
 
 thread_local! {
-    static INDEXUJE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static INDEXING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Refreshes the home index in the background (at most every 2 minutes); then repeats the search being typed,
 /// so a file downloaded a moment ago shows up too.
 fn refresh_index() {
     let db = index_files();
-    let cerstvy = std::fs::metadata(&db)
+    let fresh = std::fs::metadata(&db)
         .and_then(|m| m.modified())
         .is_ok_and(|t| t.elapsed().is_ok_and(|e| e < Duration::from_secs(120)));
-    if cerstvy || INDEXUJE.with(|i| i.replace(true)) {
+    if fresh || INDEXING.with(|i| i.replace(true)) {
         return;
     }
     in_background(
@@ -355,7 +355,7 @@ fn refresh_index() {
             command("nice", &["-n", "19", "ionice", "-c", "3", "updatedb", "-l", "0", "-U", &home, "-o", &db, "-e", &hidden.join(" ")]);
         },
         |_| {
-            INDEXUJE.with(|i| i.set(false));
+            INDEXING.with(|i| i.set(false));
             if let Some(s) = spotlight() {
                 if s.window.is_visible() {
                     s.schedule_search_files();
@@ -381,16 +381,16 @@ fn find_files(query: &str) -> Vec<PathBuf> {
     args.push("--".into());
     args.extend(words.iter().cloned());
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let vynechat = ["node_modules", "target", "__pycache__", "site-packages", "venv"];
+    let skip = ["node_modules", "target", "__pycache__", "site-packages", "venv"];
     let mut found: Vec<PathBuf> = command("plocate", &args)
         .lines()
         .map(PathBuf::from)
         .filter(|p| p.starts_with(&home))
         .filter(|p| {
-            p.strip_prefix(&home).map_or(false, |z| {
+            p.strip_prefix(&home).is_ok_and(|z| {
                 z.components().all(|c| {
                     let c = c.as_os_str().to_string_lossy();
-                    !c.starts_with('.') && !vynechat.contains(&c.as_ref())
+                    !c.starts_with('.') && !skip.contains(&c.as_ref())
                 })
             })
         })
@@ -413,8 +413,8 @@ impl Spotlight {
             .filter(|a| a.should_show())
             .map(|a| {
                 let name = normalize(&a.display_name());
-                let ostatni = normalize(&format!("{} {}", a.description().unwrap_or_default(), a.executable().to_string_lossy()));
-                (a, name, ostatni)
+                let other_text = normalize(&format!("{} {}", a.description().unwrap_or_default(), a.executable().to_string_lossy()));
+                (a, name, other_text)
             })
             .collect();
         v.sort_by(|a, b| a.1.cmp(&b.1));
@@ -512,7 +512,7 @@ impl Spotlight {
                     copy(&to_copy)
                 }
             }));
-            if p.ceka_on_rates {
+            if p.waits_for_rates {
                 in_background(units::download_rates, |ok| {
                     if let (true, Some(s)) = (ok, spotlight()) {
                         s.draw();
@@ -527,25 +527,25 @@ impl Spotlight {
             .apps
             .borrow()
             .iter()
-            .filter_map(|(a, name, ostatni)| {
-                let shoda = if name.starts_with(&d) {
+            .filter_map(|(a, name, other_text)| {
+                let score = if name.starts_with(&d) {
                     300
                 } else if name.split(|c: char| !c.is_alphanumeric()).any(|s| s.starts_with(&d)) {
                     200
                 } else if name.contains(&d) {
                     120
-                } else if d.split_whitespace().all(|s| name.contains(s) || ostatni.contains(s)) {
+                } else if d.split_whitespace().all(|s| name.contains(s) || other_text.contains(s)) {
                     40
                 } else {
                     return None;
                 };
                 let id = a.id().map(|i| i.to_string()).unwrap_or_default();
                 let count = usage[&id][0].as_u64().unwrap_or(0) as f64;
-                let nedavno = now().saturating_sub(usage[&id][1].as_u64().unwrap_or(0)) < 7 * 86400;
-                Some((shoda + (30.0 * (1.0 + count).ln()) as i64 + if nedavno { 20 } else { 0 }, a.clone()))
+                let recently_used = now().saturating_sub(usage[&id][1].as_u64().unwrap_or(0)) < 7 * 86400;
+                Some((score + (30.0 * (1.0 + count).ln()) as i64 + if recently_used { 20 } else { 0 }, a.clone()))
             })
             .collect();
-        apps.sort_by(|a, b| b.0.cmp(&a.0));
+        apps.sort_by_key(|a| std::cmp::Reverse(a.0));
         if !apps.is_empty() {
             self.title("Apps");
         }
@@ -579,8 +579,8 @@ impl Spotlight {
         // files: recently opened and from the home folder
         let mut files: Vec<PathBuf> = Vec::new();
         if d.chars().count() >= 2 {
-            let nedavne = gtk::RecentManager::default().items();
-            for i in nedavne.iter().take(300) {
+            let recent = gtk::RecentManager::default().items();
+            for i in recent.iter().take(300) {
                 let uri = i.uri();
                 if !uri.starts_with("file://") {
                     continue;
@@ -597,8 +597,8 @@ impl Spotlight {
                     break;
                 }
             }
-            let (pro_query, found) = &*self.files.borrow();
-            if *pro_query == query {
+            let (for_query, found) = &*self.files.borrow();
+            if *for_query == query {
                 for p in found {
                     if !files.contains(p) {
                         files.push(p.clone());
@@ -615,7 +615,7 @@ impl Spotlight {
             let p2 = p.clone();
             self.row(icon_files(&p).upcast(), &name, &format!("{folder} · Ctrl+Enter shows it in the folder"), Rc::new(move |ctrl| {
                 if ctrl {
-                    show_ve_folder(&p2)
+                    show_in_folder(&p2)
                 } else {
                     open(&p2)
                 }

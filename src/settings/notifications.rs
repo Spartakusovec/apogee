@@ -49,7 +49,7 @@ pub fn create() -> gtk::Widget {
     }
 
     let card = group(&s, "Apps", "Turn an app off to keep its notifications in the list without popping up.");
-    let apps = crate::notifier::apps_v_history();
+    let apps = crate::notifier::apps_in_history();
     let mut all = apps.clone();
     for a in settings("muted_apps").as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
         if !all.iter().any(|x| x == a) {
@@ -75,7 +75,7 @@ pub fn create() -> gtk::Widget {
     let card = group(&s, "", "");
     let count = crate::notifier::history().len();
     let clear = button("Clear", false, || {
-        crate::notifier::clear_vse();
+        crate::notifier::clear_all();
         super::notify("Notifications cleared");
         super::refresh("notifications");
     });

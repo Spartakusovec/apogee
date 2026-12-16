@@ -42,8 +42,8 @@ fn create_thumbnail(row: &str, file: &PathBuf) -> bool {
     }
     let Some(image) = loader.pixbuf() else { return false };
     let (s, v) = (image.width() as f64, image.height() as f64);
-    let mira = (160.0 / s.max(v)).min(1.0);
-    let Some(small) = image.scale_simple((s * mira).max(1.0) as i32, (v * mira).max(1.0) as i32, gtk::gdk_pixbuf::InterpType::Bilinear) else {
+    let scale = (160.0 / s.max(v)).min(1.0);
+    let Some(small) = image.scale_simple((s * scale).max(1.0) as i32, (v * scale).max(1.0) as i32, gtk::gdk_pixbuf::InterpType::Bilinear) else {
         return false;
     };
     let _ = std::fs::create_dir_all(folder_thumbnail());
@@ -74,9 +74,9 @@ pub fn fill(o: &Rc<Popup>) {
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Search the clipboard…"));
     // Esc is kept by the search field (clears the search), so close the popup here
-    let slaby = Rc::downgrade(o);
+    let weak = Rc::downgrade(o);
     search.connect_stop_search(move |_| {
-        if let Some(o) = slaby.upgrade() {
+        if let Some(o) = weak.upgrade() {
             o.close();
         }
     });
@@ -123,11 +123,11 @@ pub fn fill(o: &Rc<Popup>) {
     let records = Rc::new(records);
 
     // pick: copy to the clipboard and close
-    let slaby = Rc::downgrade(o);
+    let weak = Rc::downgrade(o);
     let z = records.clone();
     list.connect_row_activated(move |_, r| {
         let Some(row) = z.get(r.index() as usize).cloned() else { return };
-        if let Some(o) = slaby.upgrade() {
+        if let Some(o) = weak.upgrade() {
             o.close();
         }
         std::thread::spawn(move || {

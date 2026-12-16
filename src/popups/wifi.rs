@@ -66,16 +66,16 @@ pub fn fill(o: &Rc<Popup>) {
     o.panel.append(&list);
     o.panel.append(&password_box);
     o.panel.append(&separator());
-    let dole = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     let settings = link_settings(o, "Wi-Fi settings…", "wifi");
     settings.set_hexpand(true);
-    dole.append(&settings);
+    bottom.append(&settings);
     let refresh = gtk::Button::with_label("\u{f2f1}  Refresh");
     refresh.add_css_class("link");
     let w2 = w.clone();
     refresh.connect_clicked(move |_| w2.load(true));
-    dole.append(&refresh);
-    o.panel.append(&dole);
+    bottom.append(&refresh);
+    o.panel.append(&bottom);
 
     list.set_visible(enabled);
     // networks from the last scan show at once, fresh ones after a new scan

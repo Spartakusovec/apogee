@@ -109,8 +109,8 @@ fn content(n: &Notification, card: &gtk::Box) {
     // other actions as buttons (“default” is a click on the bubble)
     let buttons: Vec<&(String, String)> = n.action.iter().filter(|(k, _)| k != "default").collect();
     if !buttons.is_empty() {
-        let rada = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        rada.set_margin_top(6);
+        let button_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        button_row.set_margin_top(6);
         for (key, label) in buttons {
             let b = gtk::Button::with_label(label);
             b.add_css_class("action");
@@ -119,9 +119,9 @@ fn content(n: &Notification, card: &gtk::Box) {
                 super::invoke_action(id, &key);
                 close(id, Reason::Closed);
             });
-            rada.append(&b);
+            button_row.append(&b);
         }
-        texts.append(&rada);
+        texts.append(&button_row);
     }
     card.append(&texts);
 }
@@ -160,12 +160,12 @@ pub fn show(n: &Notification) {
     content(n, &card);
     let b = Rc::new(Bubble { id: n.id, card: card.clone(), urgency: n.urgency, duration_ms: n.duration_ms, timer: RefCell::new(None) });
 
-    let (id, ma_default) = (n.id, n.action.iter().any(|(k, _)| k == "default"));
+    let (id, has_default) = (n.id, n.action.iter().any(|(k, _)| k == "default"));
     let click = gtk::GestureClick::new();
     click.set_button(0);
     click.connect_released(move |g, _, _, _| match g.current_button() {
         1 => {
-            if ma_default {
+            if has_default {
                 super::invoke_action(id, "default");
             }
             close(id, Reason::Closed);

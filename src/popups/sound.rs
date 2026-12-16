@@ -100,7 +100,7 @@ pub fn fill(o: &Rc<Popup>) {
         o.panel.append(&label("Output", &["dim"]));
         for (name, description) in &outputs {
             let n = name.clone();
-            let slaby = Rc::downgrade(o);
+            let weak = Rc::downgrade(o);
             o.panel.append(&row(
                 if *name == default { "\u{f00c}" } else { "" },
                 &name_output(name, description),
@@ -108,7 +108,7 @@ pub fn fill(o: &Rc<Popup>) {
                 *name == default,
                 move || {
                     background("pactl", &["set-default-sink", &n]);
-                    if let Some(o) = slaby.upgrade() {
+                    if let Some(o) = weak.upgrade() {
                         o.close();
                     }
                 },

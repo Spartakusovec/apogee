@@ -27,18 +27,21 @@ fn windows(n: &Node, v: &mut Vec<String>) {
     }
 }
 
-/// Workspaces (number → names of the apps on it) and the active window with its workspace.
-fn detect() -> Option<(BTreeMap<String, Vec<String>>, Node, String, bool)> {
-    let strom = Connection::new().ok()?.get_tree().ok()?;
+/// workspace number → names of the apps on it
+type Workspaces = BTreeMap<String, Vec<String>>;
+
+/// Workspaces and the active window with its workspace and whether it is maximized.
+fn detect() -> Option<(Workspaces, Node, String, bool)> {
+    let tree = Connection::new().ok()?.get_tree().ok()?;
     let mut workspaces = BTreeMap::new();
     let mut active = None;
-    fn search<'a>(n: &'a Node) -> Option<&'a Node> {
+    fn search(n: &Node) -> Option<&Node> {
         if n.focused && n.pid.is_some() {
             return Some(n);
         }
         n.nodes.iter().chain(n.floating_nodes.iter()).find_map(search)
     }
-    for output in &strom.nodes {
+    for output in &tree.nodes {
         for ws in output.nodes.iter().filter(|w| w.node_type == NodeType::Workspace) {
             let name = ws.name.clone().unwrap_or_default();
             if name == "__i3_scratch" {
@@ -78,11 +81,11 @@ pub fn fill(o: &Rc<Popup>) {
     }
     o.panel.append(&title(&crate::apps::info(&app_id(&window)).name, &caption));
 
-    let slaby = Rc::downgrade(o);
+    let weak = Rc::downgrade(o);
     let action = move |command: String| {
-        let slaby = slaby.clone();
+        let weak = weak.clone();
         move || {
-            if let Some(o) = slaby.upgrade() {
+            if let Some(o) = weak.upgrade() {
                 o.close();
             }
             crate::sway::command(&format!("[con_id={id}] {command}"));

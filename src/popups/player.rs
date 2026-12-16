@@ -21,7 +21,7 @@ struct Window {
     title: gtk::Label,
     artist: gtk::Label,
     source: gtk::Label,
-    time_osa: gtk::Box,
+    timeline: gtk::Box,
     slider: gtk::Scale,
     time: gtk::Label,
     length: gtk::Label,
@@ -57,7 +57,7 @@ fn time(us: i64) -> String {
 pub fn fill(o: &Rc<Popup>) {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
 
-    let hore = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     let frame = gtk::Overlay::new();
     frame.add_css_class("wrapper");
     frame.set_overflow(gtk::Overflow::Hidden);
@@ -68,7 +68,7 @@ pub fn fill(o: &Rc<Popup>) {
     let wrapper = gtk::Image::new();
     wrapper.set_pixel_size(WRAPPER);
     frame.add_overlay(&wrapper);
-    hore.append(&frame);
+    top.append(&frame);
     let texts = gtk::Box::new(gtk::Orientation::Vertical, 3);
     texts.set_valign(gtk::Align::Center);
     texts.set_hexpand(true);
@@ -84,21 +84,21 @@ pub fn fill(o: &Rc<Popup>) {
     texts.append(&title);
     texts.append(&artist);
     texts.append(&source);
-    hore.append(&texts);
-    content.append(&hore);
+    top.append(&texts);
+    content.append(&top);
 
-    let time_osa = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let timeline = gtk::Box::new(gtk::Orientation::Vertical, 2);
     let slider = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 1.0);
     slider.set_draw_value(false);
-    time_osa.append(&slider);
+    timeline.append(&slider);
     let times = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     let time_lbl = label("0:00", &["small-time"]);
     time_lbl.set_hexpand(true);
     let length = label("", &["small-time"]);
     times.append(&time_lbl);
     times.append(&length);
-    time_osa.append(&times);
-    content.append(&time_osa);
+    timeline.append(&times);
+    content.append(&timeline);
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 18);
     buttons.set_halign(gtk::Align::Center);
@@ -121,7 +121,7 @@ pub fn fill(o: &Rc<Popup>) {
         title,
         artist,
         source,
-        time_osa,
+        timeline,
         slider: slider.clone(),
         time: time_lbl,
         length,
@@ -194,7 +194,7 @@ impl Window {
         self.play.set_label(if p.state == "Playing" { "\u{f04c}" } else { "\u{f04b}" });
         self.previous.set_sensitive(p.can_previous);
         self.next.set_sensitive(p.can_next);
-        self.time_osa.set_visible(p.length > 0);
+        self.timeline.set_visible(p.length > 0);
         self.slider.set_sensitive(p.can_seek);
         self.slider.set_range(0.0, (p.length as f64 / 1e6).max(1.0));
         self.length.set_text(&time(p.length));

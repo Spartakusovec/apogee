@@ -171,16 +171,16 @@ fn show_details(s: &gtk::Box, connection: &str, n: &HashMap<String, String>, a: 
     let method = choice(&["Automatic (DHCP)", "Manual"], manual as u32);
     add_row(&card, "", "IPv4 address", "", Some(method.upcast_ref()));
     let address = field("192.168.0.50/24", &value("ipv4.addresses"));
-    let brana = field("192.168.0.1", &value("ipv4.gateway"));
+    let gateway = field("192.168.0.1", &value("ipv4.gateway"));
     let r_address = add_row(&card, "", "Address", "With /24 at the end for a normal home network", Some(address.upcast_ref()));
-    let r_brana = add_row(&card, "", "Router (gateway)", "", Some(brana.upcast_ref()));
+    let r_gateway = add_row(&card, "", "Router (gateway)", "", Some(gateway.upcast_ref()));
     let custom_dns = !value("ipv4.dns").is_empty();
     let dns_choice = choice(&["Automatic", "Custom"], custom_dns as u32);
     add_row(&card, "", "DNS", "Custom DNS, e.g. 1.1.1.1 (Cloudflare) or 9.9.9.9 (Quad9)", Some(dns_choice.upcast_ref()));
     let dns = field("1.1.1.1, 1.0.0.1", &value("ipv4.dns"));
     let r_dns = add_row(&card, "", "DNS servers", "Separated by commas", Some(dns.upcast_ref()));
     let visibility = {
-        let (m, d, ra, rb, rd) = (method.clone(), dns_choice.clone(), r_address.clone(), r_brana.clone(), r_dns.clone());
+        let (m, d, ra, rb, rd) = (method.clone(), dns_choice.clone(), r_address.clone(), r_gateway.clone(), r_dns.clone());
         move || {
             let manual = m.selected() == 1;
             ra.set_visible(manual);
@@ -205,7 +205,7 @@ fn show_details(s: &gtk::Box, connection: &str, n: &HashMap<String, String>, a: 
             if !a.contains('/') {
                 a.push_str("/24");
             }
-            z.extend([t("ipv4.method"), t("manual"), t("ipv4.addresses"), a, t("ipv4.gateway"), brana.text().trim().to_string()]);
+            z.extend([t("ipv4.method"), t("manual"), t("ipv4.addresses"), a, t("ipv4.gateway"), gateway.text().trim().to_string()]);
         } else {
             z.extend([t("ipv4.method"), t("auto"), t("ipv4.addresses"), t(""), t("ipv4.gateway"), t("")]);
         }

@@ -54,7 +54,7 @@ fn choice(mode: &str) -> Option<Option<String>> {
 }
 
 fn visible_windows() -> Vec<String> {
-    let Ok(strom) = Connection::new().and_then(|mut c| c.get_tree()) else { return Vec::new() };
+    let Ok(tree) = Connection::new().and_then(|mut c| c.get_tree()) else { return Vec::new() };
     let mut result = Vec::new();
     fn walk(n: &Node, v: &mut Vec<String>) {
         if n.pid.is_some() && n.visible == Some(true) {
@@ -65,7 +65,7 @@ fn visible_windows() -> Vec<String> {
             walk(d, v);
         }
     }
-    walk(&strom, &mut result);
+    walk(&tree, &mut result);
     result
 }
 
@@ -80,11 +80,11 @@ pub fn screenshot(mode: &str, delay: u64, modify: bool) {
     std::thread::spawn(move || {
         // so the popup has time to disappear and isn't in the shot
         std::thread::sleep(Duration::from_millis(300));
-        let Some(oblast) = choice(&mode) else { return };
+        let Some(area) = choice(&mode) else { return };
         std::thread::sleep(Duration::from_secs(delay));
         let file = folder("PICTURES", "Pictures", "Screenshots").join(format!("screenshot-{}.png", time_tag()));
         let mut grim = Command::new("grim");
-        match &oblast {
+        match &area {
             Some(g) => grim.args(["-g", g]),
             None => grim.args(["-o", &active_screen().unwrap_or_default()]),
         };
@@ -137,20 +137,20 @@ pub fn record(mode: &str, sound: &str) {
     in_background(
         move || {
             std::thread::sleep(Duration::from_millis(300));
-            let oblast = choice(&mode)?;
+            let area = choice(&mode)?;
             let device = match sound.as_str() {
                 "system" => Some(format!("{}.monitor", command("pactl", &["get-default-sink"]))),
                 "microphone" => Some(command("pactl", &["get-default-source"])),
                 _ => None,
             };
-            Some((oblast, device, active_screen().unwrap_or_default()))
+            Some((area, device, active_screen().unwrap_or_default()))
         },
         |choice| {
-            let Some((oblast, device, screen)) = choice else { return };
+            let Some((area, device, screen)) = choice else { return };
             let file = folder("VIDEOS", "Videos", "Recordings").join(format!("recording-{}.mp4", time_tag()));
             let mut args: Vec<String> = Vec::new();
-            match oblast {
-                Some(g) => args.extend(["-g".into(), sude(&g)]),
+            match area {
+                Some(g) => args.extend(["-g".into(), even(&g)]),
                 None => args.extend(["-o".into(), screen]),
             }
             if let Some(z) = device {
@@ -163,11 +163,11 @@ pub fn record(mode: &str, sound: &str) {
 }
 
 /// x264 wants even dimensions
-fn sude(oblast: &str) -> String {
-    let Some((location, size)) = oblast.split_once(' ') else { return oblast.to_string() };
-    let Some((s, v)) = size.split_once('x') else { return oblast.to_string() };
-    let sude = |t: &str| t.parse::<i64>().map(|c| (c / 2 * 2).max(2).to_string()).unwrap_or_else(|_| t.to_string());
-    format!("{location} {}x{}", sude(s), sude(v))
+fn even(area: &str) -> String {
+    let Some((location, size)) = area.split_once(' ') else { return area.to_string() };
+    let Some((s, v)) = size.split_once('x') else { return area.to_string() };
+    let even = |t: &str| t.parse::<i64>().map(|c| (c / 2 * 2).max(2).to_string()).unwrap_or_else(|_| t.to_string());
+    format!("{location} {}x{}", even(s), even(v))
 }
 
 fn start(args: Vec<String>, file: PathBuf, cpu: bool) {

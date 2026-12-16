@@ -116,25 +116,25 @@ pub fn section(o: &Rc<Popup>) -> gtk::Box {
             }
         });
     }
-    let (ob, o2, pp, pr) = (refresh.clone(), Rc::downgrade(o), field_work.downgrade(), field_break_time.downgrade());
+    let (redraw, o2, pp, pr) = (refresh.clone(), Rc::downgrade(o), field_work.downgrade(), field_break_time.downgrade());
     start.connect_clicked(move |_| {
         let (Some(pp), Some(pr)) = (pp.upgrade(), pr.upgrade()) else { return };
         if let (Some(a), Some(b), Some(o)) = (minutes(&pp), minutes(&pr), o2.upgrade()) {
             o.keep_open.set(false);
             pomodoro::start(a, b);
-            ob();
+            redraw();
             o.recompute();
         }
     });
-    let ob = refresh.clone();
+    let redraw = refresh.clone();
     pause.connect_clicked(move |_| {
-        pomodoro::pause_nebo_resume();
-        ob();
+        pomodoro::pause_or_resume();
+        redraw();
     });
-    let (ob, o2) = (refresh.clone(), Rc::downgrade(o));
+    let (redraw, o2) = (refresh.clone(), Rc::downgrade(o));
     stop.connect_clicked(move |_| {
         pomodoro::stop();
-        ob();
+        redraw();
         if let Some(o) = o2.upgrade() {
             o.recompute();
         }

@@ -33,7 +33,7 @@ struct Launcher {
     /// tile, search text (lower case), app
     apps: RefCell<Vec<(gtk::FlowBoxChild, String, gio::AppInfo)>>,
     /// IDs of the apps the grid is built from
-    built_z: RefCell<Vec<String>>,
+    built_from: RefCell<Vec<String>>,
 }
 
 thread_local! {
@@ -125,7 +125,7 @@ fn get() -> Rc<Launcher> {
         columns: Cell::new(COLUMNS),
         pitch: Cell::new(0),
         apps: RefCell::new(Vec::new()),
-        built_z: RefCell::new(Vec::new()),
+        built_from: RefCell::new(Vec::new()),
     });
 
     // search
@@ -201,16 +201,16 @@ fn get() -> Rc<Launcher> {
 impl Launcher {
     /// Rebuilds the tiles only when the app list changed.
     fn refresh_list(&self) {
-        let vse = all();
-        let id: Vec<String> = vse.iter().map(|a| a.id().map(|i| i.to_string()).unwrap_or_default()).collect();
-        if *self.built_z.borrow() == id {
+        let everything = all();
+        let id: Vec<String> = everything.iter().map(|a| a.id().map(|i| i.to_string()).unwrap_or_default()).collect();
+        if *self.built_from.borrow() == id {
             return;
         }
         while let Some(c) = self.grid.first_child() {
             self.grid.remove(&c);
         }
         let mut apps = Vec::new();
-        for a in vse {
+        for a in everything {
             let tiling = gtk::Box::new(gtk::Orientation::Vertical, 6);
             tiling.add_css_class("apps-tiling");
             let image = match a.icon() {
@@ -232,7 +232,7 @@ impl Launcher {
             apps.push((c, text.to_lowercase(), a));
         }
         self.apps.replace(apps);
-        self.built_z.replace(id);
+        self.built_from.replace(id);
     }
 
     fn filter(&self, searched: &str) {
@@ -284,7 +284,7 @@ impl Launcher {
             return;
         }
         let now = self.grid.selected_children().first().and_then(|s| v.iter().position(|c| c == s));
-        let nova = match now {
+        let new_index = match now {
             None => 0,
             Some(i) => {
                 let n = i as i32 + o;
@@ -298,9 +298,9 @@ impl Launcher {
                 }
             }
         };
-        self.grid.select_child(&v[nova]);
+        self.grid.select_child(&v[new_index]);
         // the selected tile is always fully in view
-        if let Some(b) = v[nova].compute_bounds(&self.grid) {
+        if let Some(b) = v[new_index].compute_bounds(&self.grid) {
             let a = self.scroll.vadjustment();
             let (y, h) = (b.y() as f64, b.height() as f64);
             if y < a.value() {

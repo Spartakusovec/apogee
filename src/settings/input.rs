@@ -186,9 +186,9 @@ pub fn create() -> gtk::Widget {
     });
     add_row(&card, "", "Drag lock", "Lifting the finger while dragging doesn't drop the item", Some(d.upcast_ref()));
     switcher(&card, "touchpad", "natural_scroll", "Natural scrolling", "Content moves with your fingers, like on a phone", yes("natural_scroll", "natural_scroll", "enabled"));
-    let offset = value("touchpad", "scroll_method", &li, "scroll_method", "two_finger");
+    let scroll_method = value("touchpad", "scroll_method", &li, "scroll_method", "two_finger");
     let choices = [("Two fingers", "two_finger"), ("Right edge", "edge")];
-    let d = choice(&choices.iter().map(|v| v.0).collect::<Vec<_>>(), choices.iter().position(|v| v.1 == offset).unwrap_or(0), move |i| {
+    let d = choice(&choices.iter().map(|v| v.0).collect::<Vec<_>>(), choices.iter().position(|v| v.1 == scroll_method).unwrap_or(0), move |i| {
         sway_conf::set("input type:touchpad scroll_method", choices[i].1);
     });
     add_row(&card, "", "Scroll with", "", Some(d.upcast_ref()));

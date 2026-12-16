@@ -71,7 +71,7 @@ fn load() -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(data_file()).ok()?).ok()
 }
 
-fn age_dat() -> Duration {
+fn data_age() -> Duration {
     std::fs::metadata(data_file())
         .and_then(|m| m.modified())
         .ok()
@@ -89,7 +89,7 @@ fn download() -> Option<Value> {
          &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset\
          &timezone=auto&forecast_days=7"
     );
-    for pokus in 0..3 {
+    for attempt in 0..3 {
         let text = command("curl", &["-sf", "--max-time", "10", &url]);
         if let Ok(data) = serde_json::from_str::<Value>(&text) {
             if data["current"].is_object() {
@@ -97,7 +97,7 @@ fn download() -> Option<Value> {
                 return Some(data);
             }
         }
-        if pokus < 2 {
+        if attempt < 2 {
             std::thread::sleep(Duration::from_secs(10));
         }
     }
@@ -115,20 +115,20 @@ fn to_panel(data: Option<&Value>, current: bool) {
 }
 
 thread_local! {
-    static STAHUJE: Cell<bool> = const { Cell::new(false) };
-    static LAST_POKUS: Cell<Option<SystemTime>> = const { Cell::new(None) };
+    static DOWNLOADING: Cell<bool> = const { Cell::new(false) };
+    static LAST_ATTEMPT: Cell<Option<SystemTime>> = const { Cell::new(None) };
     /// the open weather popup, redrawn after the download
-    static POPUP: RefCell<Weak<Popup>> = RefCell::new(Weak::new());
+    static POPUP: RefCell<Weak<Popup>> = const { RefCell::new(Weak::new()) };
 }
 
 /// Downloads the weather in the background, then refreshes the bar and the open popup.
 pub fn refresh() {
-    if STAHUJE.with(|s| s.replace(true)) {
+    if DOWNLOADING.with(|s| s.replace(true)) {
         return;
     }
-    LAST_POKUS.with(|p| p.set(Some(SystemTime::now())));
+    LAST_ATTEMPT.with(|p| p.set(Some(SystemTime::now())));
     in_background(download, |data| {
-        STAHUJE.with(|s| s.set(false));
+        DOWNLOADING.with(|s| s.set(false));
         match &data {
             Some(d) => to_panel(Some(d), true),
             None => to_panel(load().as_ref(), false),
@@ -144,13 +144,13 @@ pub fn refresh() {
 /// Bar: the last known state at once, then download whenever the data is older than 15 minutes
 /// (after a failure, try again in 5 minutes at the earliest).
 pub fn watch() {
-    let age = age_dat();
+    let age = data_age();
     to_panel(load().as_ref(), age < VALIDITY);
     let check = || {
-        let nedavno = LAST_POKUS.with(|p| p.get())
+        let recently_tried = LAST_ATTEMPT.with(|p| p.get())
             .and_then(|t| SystemTime::now().duration_since(t).ok())
             .is_some_and(|d| d < Duration::from_secs(300));
-        if age_dat() >= VALIDITY && !nedavno {
+        if data_age() >= VALIDITY && !recently_tried {
             refresh();
         }
     };
@@ -172,7 +172,7 @@ pub fn fill(o: &Rc<Popup>) {
         None => o.state("Loading forecast…"),
     }
     POPUP.with(|w| *w.borrow_mut() = Rc::downgrade(o));
-    if age_dat() > VALIDITY {
+    if data_age() > VALIDITY {
         refresh();
     }
 }
@@ -183,24 +183,24 @@ fn round_value(v: &Value) -> i64 {
 
 fn show(o: &Rc<Popup>, data: &Value) {
     o.clear_content();
-    let (now, hod, dny) = (&data["current"], &data["hourly"], &data["daily"]);
+    let (now, hourly, daily) = (&data["current"], &data["hourly"], &data["daily"]);
     let day_now = now["is_day"].as_i64().unwrap_or(1) == 1;
 
     // now
-    let hore = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    hore.append(&icon(icon_code(&now["weather_code"], day_now), "weather-icon"));
-    hore.append(&label(&format!("{}°", round_value(&now["temperature_2m"])), &["giant"]));
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    top.append(&icon(icon_code(&now["weather_code"], day_now), "weather-icon"));
+    top.append(&label(&format!("{}°", round_value(&now["temperature_2m"])), &["giant"]));
     let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
     texts.set_valign(gtk::Align::Center);
     texts.set_hexpand(true);
     texts.append(&label(code(now["weather_code"].as_i64().unwrap_or(-1)).0, &["title"]));
     texts.append(&label(&format!("{} · feels like {}°", location().map(|p| p.0).unwrap_or_default(), round_value(&now["apparent_temperature"])), &["dim"]));
     texts.append(&label(
-        &format!("Today {}° / {}°", round_value(&dny["temperature_2m_min"][0]), round_value(&dny["temperature_2m_max"][0])),
+        &format!("Today {}° / {}°", round_value(&daily["temperature_2m_min"][0]), round_value(&daily["temperature_2m_max"][0])),
         &["dim"],
     ));
-    hore.append(&texts);
-    o.panel.append(&hore);
+    top.append(&texts);
+    o.panel.append(&top);
 
     let time = |v: &Value| v.as_str().map(|s| s.get(s.len().saturating_sub(5)..).unwrap_or("").to_string()).unwrap_or_default();
     o.panel.append(&label(
@@ -208,17 +208,17 @@ fn show(o: &Rc<Popup>, data: &Value) {
             "\u{f043}  {} %     \u{f72e}  {} km/h     \u{f185}  {}     \u{f186}  {}",
             now["relative_humidity_2m"].as_i64().unwrap_or(0),
             round_value(&now["wind_speed_10m"]),
-            time(&dny["sunrise"][0]),
-            time(&dny["sunset"][0])
+            time(&daily["sunrise"][0]),
+            time(&daily["sunset"][0])
         ),
         &["dim"],
     ));
     o.panel.append(&separator());
 
     // the next hours, every second one
-    let now_hodina: String = now["time"].as_str().unwrap_or("").chars().take(13).collect();
-    let times = hod["time"].as_array().cloned().unwrap_or_default();
-    let start = times.iter().position(|h| h.as_str().unwrap_or("") >= now_hodina.as_str()).unwrap_or(0);
+    let current_hour: String = now["time"].as_str().unwrap_or("").chars().take(13).collect();
+    let times = hourly["time"].as_array().cloned().unwrap_or_default();
+    let start = times.iter().position(|h| h.as_str().unwrap_or("") >= current_hour.as_str()).unwrap_or(0);
     let clock = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     clock.set_homogeneous(true);
     for i in (start..(start + 16).min(times.len())).step_by(2) {
@@ -227,12 +227,12 @@ fn show(o: &Rc<Popup>, data: &Value) {
         let l = label(&description_time, &["dim"]);
         l.set_xalign(0.5);
         column.append(&l);
-        column.append(&icon(icon_code(&hod["weather_code"][i], hod["is_day"][i].as_i64().unwrap_or(1) == 1), "small-icon"));
-        let t = label(&format!("{}°", round_value(&hod["temperature_2m"][i])), &[]);
+        column.append(&icon(icon_code(&hourly["weather_code"][i], hourly["is_day"][i].as_i64().unwrap_or(1) == 1), "small-icon"));
+        let t = label(&format!("{}°", round_value(&hourly["temperature_2m"][i])), &[]);
         t.set_xalign(0.5);
         column.append(&t);
-        let dest = hod["precipitation_probability"][i].as_i64().unwrap_or(0);
-        let d = label(&if dest >= 20 { format!("{dest} %") } else { " ".into() }, &["dest"]);
+        let rain = hourly["precipitation_probability"][i].as_i64().unwrap_or(0);
+        let d = label(&if rain >= 20 { format!("{rain} %") } else { " ".into() }, &["dest"]);
         d.set_xalign(0.5);
         column.append(&d);
         clock.append(&column);
@@ -241,14 +241,14 @@ fn show(o: &Rc<Popup>, data: &Value) {
     o.panel.append(&separator());
 
     // week: day, icon, rain, lowest, bar, highest
-    let minima: Vec<f64> = dny["temperature_2m_min"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-    let maxima: Vec<f64> = dny["temperature_2m_max"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+    let minima: Vec<f64> = daily["temperature_2m_min"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+    let maxima: Vec<f64> = daily["temperature_2m_max"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
     let lowest = minima.iter().cloned().fold(f64::MAX, f64::min);
     let highest = maxima.iter().cloned().fold(f64::MIN, f64::max);
     let grid = gtk::Grid::new();
     grid.set_column_spacing(12);
     grid.set_row_spacing(8);
-    for (i, day) in dny["time"].as_array().cloned().unwrap_or_default().iter().enumerate() {
+    for (i, day) in daily["time"].as_array().cloned().unwrap_or_default().iter().enumerate() {
         let name = if i == 0 {
             "Today".to_string()
         } else {
@@ -257,18 +257,18 @@ fn show(o: &Rc<Popup>, data: &Value) {
         let n = label(&name, &[]);
         n.set_width_chars(6);
         grid.attach(&n, 0, i as i32, 1, 1);
-        grid.attach(&icon(icon_code(&dny["weather_code"][i], true), "small-icon"), 1, i as i32, 1, 1);
-        let dest = dny["precipitation_probability_max"][i].as_i64().unwrap_or(0);
-        let d = label(&if dest >= 20 { format!("{dest} %") } else { String::new() }, &["dest"]);
+        grid.attach(&icon(icon_code(&daily["weather_code"][i], true), "small-icon"), 1, i as i32, 1, 1);
+        let rain = daily["precipitation_probability_max"][i].as_i64().unwrap_or(0);
+        let d = label(&if rain >= 20 { format!("{rain} %") } else { String::new() }, &["dest"]);
         d.set_width_chars(4);
         grid.attach(&d, 2, i as i32, 1, 1);
-        let (from, doo) = (minima.get(i).copied().unwrap_or(0.0), maxima.get(i).copied().unwrap_or(0.0));
-        let mn = label(&format!("{}°", from.round() as i64), &["dim"]);
-        mn.set_xalign(1.0);
-        mn.set_width_chars(3);
-        grid.attach(&mn, 3, i as i32, 1, 1);
-        grid.attach(&pruh_teplot(from, doo, lowest, highest), 4, i as i32, 1, 1);
-        let mx = label(&format!("{}°", doo.round() as i64), &[]);
+        let (from, to) = (minima.get(i).copied().unwrap_or(0.0), maxima.get(i).copied().unwrap_or(0.0));
+        let min_label = label(&format!("{}°", from.round() as i64), &["dim"]);
+        min_label.set_xalign(1.0);
+        min_label.set_width_chars(3);
+        grid.attach(&min_label, 3, i as i32, 1, 1);
+        grid.attach(&temperature_bar(from, to, lowest, highest), 4, i as i32, 1, 1);
+        let mx = label(&format!("{}°", to.round() as i64), &[]);
         mx.set_xalign(1.0);
         mx.set_width_chars(3);
         grid.attach(&mx, 5, i as i32, 1, 1);
@@ -280,7 +280,7 @@ fn show(o: &Rc<Popup>, data: &Value) {
 }
 
 /// A bar like on the iPhone: where the day's temperatures lie in the range of the whole week.
-fn pruh_teplot(from: f64, doo: f64, lowest: f64, highest: f64) -> gtk::DrawingArea {
+fn temperature_bar(from: f64, to: f64, lowest: f64, highest: f64) -> gtk::DrawingArea {
     let palette = crate::style::Palette::load();
     let (base, fill) = (palette.rgb("mantle"), palette.rgb("accent"));
     let workspace = gtk::DrawingArea::new();
@@ -301,7 +301,7 @@ fn pruh_teplot(from: f64, doo: f64, lowest: f64, highest: f64) -> gtk::DrawingAr
         };
         rounded(0.0, width, base);
         let x1 = (from - lowest) / range * width;
-        let x2 = (doo - lowest) / range * width;
+        let x2 = (to - lowest) / range * width;
         rounded(x1, (x2 - x1).max(height), fill);
     });
     workspace

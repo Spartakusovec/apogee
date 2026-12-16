@@ -3,7 +3,7 @@
 # XDG_RUNTIME_DIR (the Sway, Wayland and Apogee sockets live only there), its own session bus
 # and a copy of the config in a temporary HOME. The real session is never touched.
 #
-#   bash tests/smoke.sh            – sestavit (cargo build --release) a otestovat
+#   bash tests/smoke.sh            – build (cargo build --release) and test
 #   bash tests/smoke.sh --no-build – test the existing build in target/release
 #   SWAY=/path/to/sway bash tests/smoke.sh – with another Sway (e.g. plain Fedora Sway, without the patch)
 #   MEASURE_RUNS=20 bash tests/smoke.sh --no-build – also measure how fast popups open (20 runs each)
@@ -17,9 +17,6 @@ OUT=$SRC/tests/out
 DAEMON=$SRC/target/release/apogee-daemon
 SWAY=${SWAY:-sway}
 grep -qaF "close button: cairo" "$(command -v "$SWAY")" && PATCHED=1 || PATCHED=0
-failures=0
-ok() { echo "  ok    $1"; }
-fail() { echo "  FAIL $1"; failures=$((chyb + 1)); }
 
 if [ "${1:-}" != "--no-build" ]; then
     echo "== Build"
@@ -59,7 +56,7 @@ gcc -I"$T" -o "$T/vpointer" "$SRC/tests/tools/vpointer.c" "$T/virtual-pointer.c"
 gcc -I"$T" -o "$T/vkeyboard" "$SRC/tests/tools/vkeyboard.c" "$T/virtual-keyboard.c" -lwayland-client -lxkbcommon || exit 1
 
 # everything else runs inside its own session bus (dbus-run-session) with its own XDG_RUNTIME_DIR
-cat > "$T/inside.sh" <<'UVNITR'
+cat > "$T/inside.sh" <<'INSIDE'
 set -uo pipefail
 cd "$T"
 env -u SWAYSOCK -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$RT" HOME="$H" \
@@ -204,7 +201,7 @@ for c in "maximize toggle" "snap left" "minimize"; do
     if [[ "$out" == *nknown* ]]; then echo "  info  '$c' is unknown to this Sway"; else echo "  info  '$c' is known"; fi
 done
 kill "$HPID" 2>/dev/null; kill "$SWAYPID" 2>/dev/null; wait 2>/dev/null
-UVNITR
+INSIDE
 # MERIT= is the older name of MEASURE_RUNS
 export T RT H OUT DAEMON SWAY PATCHED SRC MEASURE_RUNS=${MEASURE_RUNS:-${MERIT:-}}
 # services the bus starts by itself (portals, gvfs, dconf) also get only the test folders

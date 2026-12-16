@@ -20,7 +20,7 @@ use crate::common::*;
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
-const MAX_V_HISTORY: usize = 50;
+const MAX_IN_HISTORY: usize = 50;
 const DEFAULT_DURATION_MS: u32 = 6000;
 
 const XML: &str = r#"<node><interface name="org.freedesktop.Notifications">
@@ -152,7 +152,7 @@ pub fn clear(id: u32) {
     save_history();
 }
 
-pub fn clear_vse() {
+pub fn clear_all() {
     let id: Vec<u32> = HISTORY.with(|h| h.borrow_mut().drain(..).map(|n| n.id).collect());
     for i in id {
         bubbles::close(i, Reason::Closed);
@@ -166,7 +166,7 @@ pub fn muted(apps: &str) -> bool {
 }
 
 /// Apps that ever sent a notification (from the history), for the list in Settings.
-pub fn apps_v_history() -> Vec<String> {
+pub fn apps_in_history() -> Vec<String> {
     let mut v: Vec<String> = HISTORY.with(|h| h.borrow().iter().map(|n| n.apps.clone()).filter(|a| !a.is_empty()).collect());
     v.sort_by_key(|a| a.to_lowercase());
     v.dedup();
@@ -256,9 +256,9 @@ pub fn start() {
     if ok.is_err() {
         return;
     }
-    let id = gio::bus_own_name_on_connection(&s, NAME, gio::BusNameOwnerFlags::ALLOW_REPLACEMENT | gio::BusNameOwnerFlags::REPLACE, |_, _| {}, |_, _| {});
-    std::mem::forget(id);
-    crate::popups::command("notifications-change", "");
+    // only an id (nothing to drop): the name stays owned for the daemon's whole life
+    gio::bus_own_name_on_connection(&s, NAME, gio::BusNameOwnerFlags::ALLOW_REPLACEMENT | gio::BusNameOwnerFlags::REPLACE, |_, _| {}, |_, _| {});
+    crate::popups::command("notifications-changed", "");
 }
 
 /// Image from the image-data hint (iiibiiay) → PNG in the cache, returns the path.
@@ -333,8 +333,8 @@ fn accept(p: &Variant, _sender: &str) -> u32 {
             let mut h = h.borrow_mut();
             h.retain(|x| x.id != id);
             h.push(n.clone());
-            let nadbytek = h.len().saturating_sub(MAX_V_HISTORY);
-            h.drain(..nadbytek);
+            let excess = h.len().saturating_sub(MAX_IN_HISTORY);
+            h.drain(..excess);
         });
         save_history();
     }
@@ -342,6 +342,6 @@ fn accept(p: &Variant, _sender: &str) -> u32 {
     if (!dnd() && !muted(&n.apps)) || urgency == 2 {
         bubbles::show(&n);
     }
-    crate::popups::command("notifications-change", "");
+    crate::popups::command("notifications-changed", "");
     id
 }

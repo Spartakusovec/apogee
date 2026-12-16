@@ -123,7 +123,7 @@ pub fn create() -> gtk::Widget {
     loading(&available, "Looking for networks…");
     let hidden = {
         let next = next.clone();
-        move || formular_hidden(&next)
+        move || hidden_network_form(&next)
     };
     action_row(&next, "\u{f067}", "Connect to a hidden network…", "A network that doesn't show its name", "", hidden);
     action_row(&next, "\u{f19d}", "Connect to eduroam or a work network…", "Networks where you sign in with a username and password", "\u{f054}", || wifi_details::enterprise(""));
@@ -291,7 +291,7 @@ fn password_pod(card: &gtk::ListBox, row: &gtk::ListBoxRow, ssid: &str) {
 }
 
 /// Hidden network: name and password.
-fn formular_hidden(card: &gtk::ListBox) {
+fn hidden_network_form(card: &gtk::ListBox) {
     let mut r = card.first_child();
     while let Some(w) = r {
         r = w.next_sibling();
@@ -327,10 +327,10 @@ fn formular_hidden(card: &gtk::ListBox) {
     let wrapper = gtk::Box::new(gtk::Orientation::Vertical, 8);
     wrapper.add_css_class("row");
     wrapper.append(&name);
-    let dole = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    dole.append(&password);
-    dole.append(&button("Connect", true, connect));
-    wrapper.append(&dole);
+    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    bottom.append(&password);
+    bottom.append(&button("Connect", true, connect));
+    wrapper.append(&bottom);
     let row = gtk::ListBoxRow::new();
     row.set_widget_name("hidden");
     row.set_activatable(false);

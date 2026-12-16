@@ -26,7 +26,7 @@ fn at_login() -> Vec<String> {
 }
 
 /// Daemon at start: launches the apps from `autostart`, only once per login (not after a daemon restart).
-pub fn start_po_login() {
+pub fn start_after_login() {
     let tag = run_dir().join("apogee-autostart-done");
     if tag.exists() {
         return;
@@ -83,11 +83,11 @@ pub fn create() -> gtk::Widget {
     let s = page("Apps");
 
     let card = group(&s, "Default apps", "What opens when you open a link or a file.");
-    for (name_type, icon, typy) in DEFAULT {
-        let mut options: Vec<gio::AppInfo> = gio::AppInfo::all_for_type(typy[0]).into_iter().filter(|a| a.should_show()).collect();
+    for (name_type, icon, types) in DEFAULT {
+        let mut options: Vec<gio::AppInfo> = gio::AppInfo::all_for_type(types[0]).into_iter().filter(|a| a.should_show()).collect();
         options.sort_by_key(|a| name(a).to_lowercase());
         options.dedup_by_key(|a| a.id());
-        let now = gio::AppInfo::default_for_type(typy[0], false);
+        let now = gio::AppInfo::default_for_type(types[0], false);
         if options.is_empty() {
             add_row(&card, icon, name_type, "No app installed for this", None);
             continue;
@@ -95,11 +95,11 @@ pub fn create() -> gtk::Widget {
         let d = choice_apps(&options);
         let position = now.as_ref().and_then(|t| options.iter().position(|a| a.id() == t.id()));
         d.set_selected(position.map(|p| p as u32).unwrap_or(gtk::INVALID_LIST_POSITION));
-        let typy: &'static [&'static str] = typy;
+        let types: &'static [&'static str] = types;
         let n: &'static str = name_type;
         d.connect_selected_notify(move |d| {
             let Some(a) = options.get(d.selected() as usize) else { return };
-            let ok = typy.iter().all(|t| a.set_as_default_for_type(t).is_ok());
+            let ok = types.iter().all(|t| a.set_as_default_for_type(t).is_ok());
             super::notify(&if ok { format!("{n}: {}", name(a)) } else { "Couldn't change it".to_string() });
         });
         add_row(&card, icon, name_type, "", Some(d.upcast_ref()));

@@ -150,7 +150,7 @@ fn show(s: &gtk::Box, u: &Info) {
         in_background(
             move || command("bash", &[&script]),
             |output| {
-                super::notify(output.lines().filter(|r| !r.trim().is_empty()).last().unwrap_or("Done"));
+                super::notify(output.lines().rfind(|r| !r.trim().is_empty()).unwrap_or("Done"));
                 super::refresh("about");
             },
         );
@@ -173,25 +173,25 @@ fn show(s: &gtk::Box, u: &Info) {
 /// Graphics name from /usr/share/hwdata/pci.ids: “Intel HD Graphics 630”, “NVIDIA GeForce GTX 1050 Mobile”.
 fn name_pci(vendor: &str, number: &str) -> String {
     let ids = std::fs::read_to_string("/usr/share/hwdata/pci.ids").unwrap_or_default();
-    let mut firma = String::new();
-    let mut v_section = false;
+    let mut vendor_name = String::new();
+    let mut in_section = false;
     for r in ids.lines() {
         if !r.starts_with('\t') && !r.starts_with('#') {
-            v_section = r.starts_with(&format!("{vendor}  "));
-            if v_section {
-                firma = r[vendor.len()..].trim().split_whitespace().next().unwrap_or("").to_string();
-            } else if !firma.is_empty() {
+            in_section = r.starts_with(&format!("{vendor}  "));
+            if in_section {
+                vendor_name = r[vendor.len()..].split_whitespace().next().unwrap_or("").to_string();
+            } else if !vendor_name.is_empty() {
                 break;
             }
-        } else if v_section && !r.starts_with("\t\t") {
+        } else if in_section && !r.starts_with("\t\t") {
             if let Some(name) = r.trim_start().strip_prefix(&format!("{number}  ")) {
                 let name = match (name.find('['), name.rfind(']')) {
                     (Some(a), Some(b)) if b > a => &name[a + 1..b],
                     _ => name,
                 };
-                return format!("{firma} {name}");
+                return format!("{vendor_name} {name}");
             }
         }
     }
-    format!("{firma} graphics ({vendor}:{number})").trim().to_string()
+    format!("{vendor_name} graphics ({vendor}:{number})").trim().to_string()
 }

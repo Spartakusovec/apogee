@@ -45,14 +45,14 @@ pub fn create() -> gtk::Widget {
         start("timedatectl", vec!["set-ntp".into(), z.to_string()], "Saved");
     });
     let zones: Vec<String> = command("timedatectl", &["list-timezones"]).lines().map(String::from).collect();
-    let pasmo = t.get("Timezone").cloned().unwrap_or_default();
+    let zone = t.get("Timezone").cloned().unwrap_or_default();
     let d = gtk::DropDown::from_strings(&zones.iter().map(|p| p.replace('_', " ")).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>());
     d.set_enable_search(true);
     d.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string")));
-    d.set_selected(zones.iter().position(|p| *p == pasmo).map(|p| p as u32).unwrap_or(gtk::INVALID_LIST_POSITION));
+    d.set_selected(zones.iter().position(|p| *p == zone).map(|p| p as u32).unwrap_or(gtk::INVALID_LIST_POSITION));
     d.connect_selected_notify(move |d| {
         if let Some(p) = zones.get(d.selected() as usize) {
-            if *p != pasmo {
+            if *p != zone {
                 start("timedatectl", vec!["set-timezone".into(), p.clone()], "Time zone changed");
             }
         }
@@ -88,15 +88,15 @@ pub fn create() -> gtk::Widget {
                         .and_then(|v| v["results"].as_array().cloned())
                         .unwrap_or_default()
                 },
-                move |mista| {
+                move |places| {
                     // remove the old results (the rows after the search row)
                     while let Some(r) = card.row_at_index(2) {
                         card.remove(&r);
                     }
-                    if mista.is_empty() {
+                    if places.is_empty() {
                         super::notify("Nothing found – check the spelling or the internet connection");
                     }
-                    for m in mista {
+                    for m in places {
                         let name = m["name"].as_str().unwrap_or("").to_string();
                         let place = [m["admin1"].as_str(), m["country"].as_str()].into_iter().flatten().collect::<Vec<_>>().join(", ");
                         let (width, length) = (m["latitude"].as_f64().unwrap_or(0.0), m["longitude"].as_f64().unwrap_or(0.0));

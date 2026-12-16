@@ -9,7 +9,7 @@ use crate::common::{in_background, command};
 
 struct State {
     /// (device, state, connection)
-    kabel: Vec<(String, String, String)>,
+    wired: Vec<(String, String, String)>,
     /// (name, type, active)
     vpn: Vec<(String, String, bool)>,
     hotspot: bool,
@@ -17,7 +17,7 @@ struct State {
 }
 
 fn load() -> State {
-    let kabel = command("nmcli", &["-t", "-e", "no", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev"])
+    let wired = command("nmcli", &["-t", "-e", "no", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev"])
         .lines()
         .filter_map(|r| {
             let c: Vec<&str> = r.splitn(4, ':').collect();
@@ -38,7 +38,7 @@ fn load() -> State {
         })
         .collect();
     let airplane = command("nmcli", &["radio", "all"]).lines().nth(1).is_some_and(|r| r.split_whitespace().nth(1) == Some("disabled"));
-    State { kabel, vpn, hotspot, airplane }
+    State { wired, vpn, hotspot, airplane }
 }
 
 /// nmcli in the background, then a toast and a page rebuild.
@@ -83,12 +83,12 @@ fn show(s: &gtk::Box, st: &State) {
         nmcli(vec![t("radio"), t("all"), t(if z { "off" } else { "on" })], if z { "Airplane mode on" } else { "Airplane mode off" });
     });
 
-    // kabel
+    // wired
     let card = group(s, "Wired", "");
-    if st.kabel.is_empty() {
+    if st.wired.is_empty() {
         add_row(&card, "", "No network port", "", None);
     }
-    for (device, state, connection) in &st.kabel {
+    for (device, state, connection) in &st.wired {
         match state.as_str() {
             "connected" => {
                 let sp = connection.clone();

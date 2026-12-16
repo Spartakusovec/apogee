@@ -32,7 +32,7 @@ pub struct Player {
     pub wrapper: String,
     /// in microseconds, 0 = unknown
     pub length: i64,
-    stopa: String,
+    track: String,
     pub can_previous: bool,
     pub can_next: bool,
     pub can_seek: bool,
@@ -217,7 +217,7 @@ fn change(name: &str, changes: &HashMap<String, Variant>) {
                     x.title = text("xesam:title");
                     x.album = text("xesam:album");
                     x.wrapper = text("mpris:artUrl");
-                    x.stopa = text("mpris:trackid");
+                    x.track = text("mpris:trackid");
                     x.artist = m.get("xesam:artist").and_then(|v| v.get::<Vec<String>>()).map(|a| a.join(", ")).unwrap_or_else(|| text("xesam:artist"));
                     x.length = m.get("mpris:length").map(number).unwrap_or(0);
                 }
@@ -320,6 +320,6 @@ pub fn position(p: &Player, done: impl FnOnce(i64) + 'static) {
 
 /// Seek to the given position (in microseconds).
 pub fn seek(p: &Player, target: i64) {
-    let Ok(stopa) = glib::variant::ObjectPath::try_from(p.stopa.clone()) else { return };
-    call(&p.name, INTERFACE, "SetPosition", Some((stopa, target).into()), |_| {});
+    let Ok(track) = glib::variant::ObjectPath::try_from(p.track.clone()) else { return };
+    call(&p.name, INTERFACE, "SetPosition", Some((track, target).into()), |_| {});
 }

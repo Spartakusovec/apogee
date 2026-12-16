@@ -6,7 +6,7 @@ use gtk::prelude::*;
 
 use super::sway_conf;
 use super::ui::*;
-use crate::popups::wallpapers::{thumbnail, folder_tapet, wallpapers};
+use crate::popups::wallpapers::{thumbnail, wallpaper_folder, wallpapers};
 use crate::common::{home, in_background, command};
 
 const INTERFACE: &str = "org.gnome.desktop.interface";
@@ -100,7 +100,7 @@ pub fn create() -> gtk::Widget {
         dialog.open(super::window().as_ref(), gtk::gio::Cancellable::NONE, |v| {
             let Some(source) = v.ok().and_then(|f| f.path()) else { return };
             // copy it to the wallpaper folder, so it's offered next time too
-            let folder = folder_tapet();
+            let folder = wallpaper_folder();
             let _ = std::fs::create_dir_all(&folder);
             let target = folder.join(source.file_name().unwrap_or_default());
             if target != source && std::fs::copy(&source, &target).is_err() {
@@ -111,7 +111,7 @@ pub fn create() -> gtk::Widget {
         });
     }));
     buttons.append(&button("Open the wallpaper folder", false, || {
-        let s = folder_tapet();
+        let s = wallpaper_folder();
         let _ = std::fs::create_dir_all(&s);
         crate::common::background("xdg-open", &[&s.to_string_lossy()]);
     }));
@@ -180,8 +180,8 @@ pub fn create() -> gtk::Widget {
     k.connect_selected_notify(move |d| {
         let v = cursors[d.selected() as usize].1;
         set_gsettings(INTERFACE, "cursor-size", &v.to_string());
-        let tema = gsettings(INTERFACE, "cursor-theme");
-        sway_conf::set("seat seat0 xcursor_theme", &format!("{tema} {v}"));
+        let theme = gsettings(INTERFACE, "cursor-theme");
+        sway_conf::set("seat seat0 xcursor_theme", &format!("{theme} {v}"));
         super::notify("Pointer size changed – some apps need to be reopened");
     });
     add_row(&card, "\u{f245}", "Pointer size", "", Some(k.upcast_ref()));

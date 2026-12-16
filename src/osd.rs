@@ -67,7 +67,7 @@ fn create() -> Indicator {
     window.set_keyboard_mode(KeyboardMode::None);
     window.set_namespace(Some("osd"));
     window.set_anchor(Edge::Bottom, true);
-    window.set_margin(Edge::Bottom, 110); // nad dokem
+    window.set_margin(Edge::Bottom, 110); // above the dock
     let panel = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     panel.set_widget_name("panel");
     panel.add_css_class("osd");
