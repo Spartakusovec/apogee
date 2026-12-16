@@ -131,7 +131,7 @@ impl Wifi {
         let o = self.o.clone();
         in_background(
             move || {
-                let mut c = std::process::Command::new("nmcli");
+                let mut c = crate::common::cmd("nmcli");
                 if saved && password.is_none() {
                     c.args(["connection", "up", "id", &ssid_thread]);
                 } else {

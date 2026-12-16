@@ -59,8 +59,8 @@ fn detect() -> Value {
     // lines “ 1.  org.inkscape.Inkscape  stable  u  fedora  < 52 MB”
     let flatpak: Vec<Value> = {
         use std::io::Write;
-        use std::process::{Command, Stdio};
-        Command::new("nice")
+        use std::process::Stdio;
+        crate::common::cmd("nice")
             .args(["-n", "19", "flatpak", "update"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -25,6 +25,7 @@ Installed. Add this to your Sway config (~/.config/sway/config) if it isn't ther
     exec $scripts/apogee-watch.sh                 # Apogee, restarted if it ever crashes
     exec $scripts/night-light.sh
     exec $scripts/idle.sh
+    exec lxpolkit                                 # password dialogs (any polkit agent works)
     exec $scripts/icons.sh
     include ~/.config/sway/settings.conf          # last: what the Settings app changes
 

@@ -49,9 +49,18 @@ pub fn save_settings(key: &str, value: serde_json::Value) {
     let _ = std::fs::write(file, serde_json::to_string_pretty(&all_settings).unwrap_or_default());
 }
 
+/// A command whose output Apogee reads: always in English (nmcli, pactl, localectl… translate
+/// their output, and the parsing expects English), but still UTF-8 (Wi-Fi names, file names).
+/// Apps the user sees (background()) keep the user's language.
+pub fn cmd(program: &str) -> Command {
+    let mut c = Command::new(program);
+    c.env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE");
+    c
+}
+
 /// Runs a command and returns its output (trimmed).
 pub fn command(program: &str, args: &[&str]) -> String {
-    Command::new(program)
+    cmd(program)
         .args(args)
         .stderr(Stdio::null())
         .output()
@@ -63,7 +72,7 @@ pub fn command(program: &str, args: &[&str]) -> String {
 pub fn current(commands: &[(&str, &[&str])]) -> Vec<String> {
     let children: Vec<_> = commands
         .iter()
-        .map(|(program, args)| Command::new(program).args(*args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok())
+        .map(|(program, args)| cmd(program).args(*args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok())
         .collect();
     children.into_iter()
         .map(|d| {
@@ -120,6 +129,7 @@ pub fn dbus_all(system: bool, target: &str, path: &str, interface: &str) -> std:
 }
 
 /// Battery from UPower (it tracks it anyway; reading /sys/class/power_supply takes up to 70 ms).
+#[derive(Default)]
 pub struct Battery {
     pub percent: f64,
     /// 1 charging, 2 discharging, 4 full, 5 plugged in and not charging
@@ -130,10 +140,43 @@ pub struct Battery {
     pub power_draw: f64,
     /// battery health in %
     pub health: f64,
+    /// Wh it holds now and held when new (0 when unknown)
+    pub energy_full: f64,
+    pub energy_full_design: f64,
+}
+
+/// UPower object path of the laptop's own battery (not a mouse or headphones), e.g.
+/// /org/freedesktop/UPower/devices/battery_BAT0; BAT1, CMB0… on other laptops. Found once.
+pub fn battery_path() -> Option<String> {
+    static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Some(p) = PATH.get() {
+        return Some(p.clone());
+    }
+    let bus = gtk::gio::bus_get_sync(gtk::gio::BusType::System, gtk::gio::Cancellable::NONE).ok()?;
+    let devices = bus
+        .call_sync(
+            Some("org.freedesktop.UPower"),
+            "/org/freedesktop/UPower",
+            "org.freedesktop.UPower",
+            "EnumerateDevices",
+            None,
+            None,
+            gtk::gio::DBusCallFlags::NONE,
+            500,
+            gtk::gio::Cancellable::NONE,
+        )
+        .ok()?;
+    let (paths,) = devices.get::<(Vec<glib::variant::ObjectPath>,)>()?;
+    let path = paths.into_iter().map(|p| p.as_str().to_string()).find(|p| {
+        let m = dbus_all(true, "org.freedesktop.UPower", p, "org.freedesktop.UPower.Device");
+        // Type 2 = battery; PowerSupply = it powers the computer
+        m.get("Type").and_then(|v| v.get::<u32>()) == Some(2) && m.get("PowerSupply").and_then(|v| v.get::<bool>()) == Some(true)
+    })?;
+    Some(PATH.get_or_init(|| path).clone())
 }
 
 pub fn battery() -> Option<Battery> {
-    let m = dbus_all(true, "org.freedesktop.UPower", "/org/freedesktop/UPower/devices/battery_BAT0", "org.freedesktop.UPower.Device");
+    let m = dbus_all(true, "org.freedesktop.UPower", &battery_path()?, "org.freedesktop.UPower.Device");
     let d = |k: &str| m.get(k).and_then(|v| v.get::<f64>()).unwrap_or(0.0);
     let x = |k: &str| m.get(k).and_then(|v| v.get::<i64>()).unwrap_or(0);
     Some(Battery {
@@ -143,7 +186,43 @@ pub fn battery() -> Option<Battery> {
         to_full: x("TimeToFull"),
         power_draw: d("EnergyRate"),
         health: d("Capacity"),
+        energy_full: d("EnergyFull"),
+        energy_full_design: d("EnergyFullDesign"),
     })
+}
+
+/// Is a polkit agent (the program that shows the password dialog for pkexec) running in this
+/// session? Looks for the user's processes named like one: lxpolkit, polkit-gnome-authentication-agent-1,
+/// polkit-kde-authentication-agent-1, mate-polkit, hyprpolkitagent, lxqt-policykit-agent, soteria…
+pub fn polkit_agent_running() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let uid = unsafe { libc::getuid() };
+    let Ok(processes) = std::fs::read_dir("/proc") else { return true };
+    processes.flatten().any(|p| {
+        if p.metadata().ok().map(|m| m.uid()) != Some(uid) {
+            return false;
+        }
+        let cmdline = std::fs::read(p.path().join("cmdline")).unwrap_or_default();
+        let program = cmdline.split(|&b| b == 0).next().unwrap_or_default();
+        let name = String::from_utf8_lossy(program).rsplit('/').next().unwrap_or_default().to_lowercase();
+        (name.contains("polkit") || name.contains("policykit") || name == "soteria") && name != "polkitd"
+    })
+}
+
+/// Once per login, a while after the start: without a polkit agent every password dialog
+/// (updates, battery care, time zone…) fails silently, so say so.
+pub fn warn_without_polkit_agent() {
+    glib::timeout_add_seconds_local_once(30, || {
+        let tag = run_dir().join("apogee-polkit-warned");
+        if tag.exists() || polkit_agent_running() {
+            return;
+        }
+        let _ = std::fs::write(&tag, "");
+        background(
+            "notify-send",
+            &["-u", "critical", "-i", "dialog-password", "No password dialog", "No polkit agent is running, so updates and other system changes can't ask for your password. Start one from your Sway config, e.g. exec lxpolkit."],
+        );
+    });
 }
 
 /// Is Wi-Fi on (NetworkManager)?

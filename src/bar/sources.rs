@@ -160,12 +160,13 @@ fn network_to_panel() {
 /// Battery: UPower reports every change of charge and state.
 fn battery_watch() {
     battery_to_panel();
-    let Some(s) = system() else { return };
+    // no battery (a desktop computer): nothing to watch
+    let (Some(s), Some(path)) = (system(), crate::common::battery_path()) else { return };
     let subscription = s.subscribe_to_signal(
         Some("org.freedesktop.UPower"),
         Some("org.freedesktop.DBus.Properties"),
         Some("PropertiesChanged"),
-        Some("/org/freedesktop/UPower/devices/battery_BAT0"),
+        Some(&path),
         None,
         gio::DBusSignalFlags::NONE,
         |_| battery_to_panel(),

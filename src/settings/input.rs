@@ -36,9 +36,26 @@ fn name(l: &str, v: &str) -> String {
 
 fn layouts() -> Vec<(String, String)> {
     match settings("layouts").as_array() {
-        Some(a) if !a.is_empty() => a.iter().map(|r| (r[0].as_str().unwrap_or("cz").to_string(), r[1].as_str().unwrap_or("").to_string())).collect(),
-        _ => vec![("cz".into(), String::new())],
+        Some(a) if !a.is_empty() => a.iter().map(|r| (r[0].as_str().unwrap_or("us").to_string(), r[1].as_str().unwrap_or("").to_string())).collect(),
+        _ => current_layouts(),
     }
+}
+
+/// Before the layouts are first changed here: the ones Sway uses now (it reports their names,
+/// e.g. “Czech”, which LAYOUTS turns back into codes); otherwise English (US), the XKB default.
+fn current_layouts() -> Vec<(String, String)> {
+    let v: Value = serde_json::from_str(&command("swaymsg", &["-r", "-t", "get_inputs"])).unwrap_or_default();
+    let names: Vec<String> = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|i| i["type"].as_str() == Some("keyboard"))
+        .filter_map(|i| i["xkb_layout_names"].as_array())
+        .find(|a| !a.is_empty())
+        .map(|a| a.iter().filter_map(|n| n.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let found: Vec<(String, String)> = names.iter().filter_map(|n| LAYOUTS.iter().find(|l| l.2 == n)).map(|l| (l.0.to_string(), l.1.to_string())).collect();
+    if found.is_empty() { vec![("us".into(), String::new())] } else { found }
 }
 
 fn save_layouts(r: &[(String, String)]) {

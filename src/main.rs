@@ -124,6 +124,7 @@ fn daemon() {
     launcher::prepare();
     spotlight::prepare();
     settings::start_after_login();
+    common::warn_without_polkit_agent();
 
     glib::spawn_future_local(async move {
         while let Ok(command) = receiver.recv().await {

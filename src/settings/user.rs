@@ -16,7 +16,7 @@ fn accounts(method: &'static str, value: String, done: &'static str) {
     let uid = command("id", &["-u"]);
     in_background(
         move || {
-            std::process::Command::new("busctl")
+            crate::common::cmd("busctl")
                 .args(["call", "org.freedesktop.Accounts", &format!("/org/freedesktop/Accounts/User{uid}"), "org.freedesktop.Accounts.User", method, "s", &value])
                 .output()
                 .map(|v| v.status.success())

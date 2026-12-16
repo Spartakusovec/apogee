@@ -13,7 +13,7 @@ use crate::common::{in_background, background, command};
 /// Runs nmcli with several commands one after another; returns the error of the first that fails (first line).
 fn nmcli_sequence(commands: Vec<Vec<String>>) -> Result<(), String> {
     for a in commands {
-        let v = std::process::Command::new("nmcli").args(&a).output().map_err(|e| e.to_string())?;
+        let v = crate::common::cmd("nmcli").args(&a).output().map_err(|e| e.to_string())?;
         if !v.status.success() {
             let error = String::from_utf8_lossy(&v.stderr).lines().next().unwrap_or("").trim_start_matches("Error: ").to_string();
             return Err(error);

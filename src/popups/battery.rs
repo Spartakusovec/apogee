@@ -42,7 +42,7 @@ pub fn watch() {
 }
 
 pub fn fill(o: &Rc<Popup>) {
-    let b = battery().unwrap_or(Battery { percent: 0.0, state: 0, to_empty: 0, to_full: 0, power_draw: 0.0, health: 0.0 });
+    let b = battery().unwrap_or_default();
     let percent = b.percent.round();
 
     let main = gtk::Box::new(gtk::Orientation::Horizontal, 14);

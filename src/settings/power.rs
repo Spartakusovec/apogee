@@ -11,8 +11,15 @@ use gtk::prelude::*;
 use super::ui::*;
 use crate::common::{battery, home, in_background, background, mode_power, scripts};
 
-const BAT: &str = "/sys/class/power_supply/BAT0";
-const CONSERVATION: &str = "/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode";
+/// Lenovo conservation mode (the device name differs between models: VPC2004:00, VPC2004:01…)
+fn conservation_file() -> Option<String> {
+    std::fs::read_dir("/sys/bus/platform/drivers/ideapad_acpi")
+        .ok()?
+        .flatten()
+        .map(|d| d.path().join("conservation_mode"))
+        .find(|p| p.exists())
+        .map(|p| p.to_string_lossy().into_owned())
+}
 
 fn read(path: &str) -> Option<f64> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
@@ -52,10 +59,11 @@ pub fn create() -> gtk::Widget {
             let (name, description) = if b.state == 1 { ("Charging speed", format!("{:.1} W into the battery", b.power_draw)) } else { ("Power draw", format!("{:.1} W right now", b.power_draw)) };
             add_row(&card, "\u{f0e7}", name, &description, None);
         }
-        if let (Some(full), Some(original)) = (read(&format!("{BAT}/energy_full")), read(&format!("{BAT}/energy_full_design"))) {
+        if b.energy_full > 0.0 && b.energy_full_design > 0.0 {
+            let (full, original) = (b.energy_full, b.energy_full_design);
             let health = full / original * 100.0;
             let tip = if health < 80.0 { "  ·  Battery care below helps it last longer" } else { "" };
-            add_row(&card, "\u{f21e}", &format!("Battery health {health:.0} %"), &format!("Holds {:.0} Wh of the original {:.0} Wh{tip}", full / 1e6, original / 1e6), None);
+            add_row(&card, "\u{f21e}", &format!("Battery health {health:.0} %"), &format!("Holds {full:.0} Wh of the original {original:.0} Wh{tip}"), None);
         }
     } else {
         add_row(&card, "", "No battery found", "", None);
@@ -78,20 +86,21 @@ pub fn create() -> gtk::Widget {
     }
 
     // battery care (only Lenovo laptops with ideapad_acpi)
-    if let Some(enabled) = read(CONSERVATION) {
+    if let Some((file, enabled)) = conservation_file().and_then(|f| Some((f.clone(), read(&f)?))) {
         let card = group(&s, "Battery care", "");
         switch_row(
             &card,
             "Conservation mode",
             "Charges only to about 60 %. Good if the laptop is mostly plugged in; turn it off before a trip for a full charge.",
             enabled > 0.0,
-            |state| {
+            move |state| {
                 super::notify("Waiting for your password…");
+                let file = file.clone();
                 in_background(
                     move || {
                         // writing to /sys needs root: pkexec asks for the password in a normal dialog
                         std::process::Command::new("pkexec")
-                            .args(["/usr/bin/tee", CONSERVATION])
+                            .args(["/usr/bin/tee", &file])
                             .stdin(std::process::Stdio::piped())
                             .stdout(std::process::Stdio::null())
                             .spawn()

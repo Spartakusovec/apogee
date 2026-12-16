@@ -44,7 +44,7 @@ fn load() -> State {
 /// nmcli in the background, then a toast and a page rebuild.
 fn nmcli(args: Vec<String>, done: &'static str) {
     in_background(
-        move || std::process::Command::new("nmcli").args(&args).output().map(|v| (v.status.success(), String::from_utf8_lossy(&v.stderr).lines().next().unwrap_or("").replace("Error: ", ""))).unwrap_or((false, String::new())),
+        move || crate::common::cmd("nmcli").args(&args).output().map(|v| (v.status.success(), String::from_utf8_lossy(&v.stderr).lines().next().unwrap_or("").replace("Error: ", ""))).unwrap_or((false, String::new())),
         move |(ok, error)| {
             super::notify(&if ok { done.to_string() } else { format!("Didn't work: {error}") });
             super::refresh("network");

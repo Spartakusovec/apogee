@@ -7,7 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::io::Read;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::rc::Rc;
 
 use gtk::glib;
@@ -22,8 +22,18 @@ enum Msg {
     Step(&'static str, String),
     /// an output line (also parsed for “n/m” progress)
     Line(String),
-    /// all done: (ok, cancelled, restart recommended)
-    Done(bool, bool, bool),
+    /// all done: how it ended, restart recommended
+    Done(Outcome, bool),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Outcome {
+    Updated,
+    /// the password dialog was dismissed
+    Cancelled,
+    /// pkexec found no polkit agent, so no password dialog could appear
+    NoAgent,
+    Failed,
 }
 
 struct Updater {
@@ -200,28 +210,25 @@ fn start(u: &Rc<Updater>, dnf: Vec<String>, flatpak: Vec<String>) {
 
     let (tx, rx) = async_channel::unbounded::<Msg>();
     std::thread::spawn(move || {
-        let mut ok = true;
-        let mut cancelled = false;
+        let mut outcome = Outcome::Updated;
         if run_dnf {
             let _ = tx.send_blocking(Msg::Step("Waiting for your password…", "System packages need administrator rights".into()));
-            let code = run(&tx, "exec pkexec dnf upgrade -y --refresh 2>&1", true);
-            match code {
-                0 => {}
-                // pkexec: 126 = the password dialog was dismissed, 127 = not authorised
-                126 | 127 => {
-                    cancelled = true;
-                    ok = false;
-                }
-                _ => ok = false,
-            }
+            let (code, no_agent) = run(&tx, "exec pkexec dnf upgrade -y --refresh 2>&1", true);
+            outcome = match code {
+                0 => Outcome::Updated,
+                // pkexec: 126 = the password dialog was dismissed, 127 = not authorised or no agent
+                _ if no_agent => Outcome::NoAgent,
+                126 | 127 => Outcome::Cancelled,
+                _ => Outcome::Failed,
+            };
         }
-        if run_flatpak && !cancelled {
+        if run_flatpak && !matches!(outcome, Outcome::Cancelled | Outcome::NoAgent) {
             let _ = tx.send_blocking(Msg::Step("Updating apps…", "Flatpak apps and runtimes".into()));
-            if run(&tx, "exec flatpak update -y --noninteractive 2>&1", false) != 0 {
-                ok = false;
+            if run(&tx, "exec flatpak update -y --noninteractive 2>&1", false).0 != 0 {
+                outcome = Outcome::Failed;
             }
         }
-        let _ = tx.send_blocking(Msg::Done(ok, cancelled, restart && run_dnf && !cancelled));
+        let _ = tx.send_blocking(Msg::Done(outcome, restart && run_dnf && outcome == Outcome::Updated));
     });
 
     // pulse until there's a real n/m progress
@@ -232,8 +239,9 @@ fn start(u: &Rc<Updater>, dnf: Vec<String>, flatpak: Vec<String>) {
         while let Ok(msg) = rx.recv().await {
             let Some(u) = weak.upgrade() else {
                 // window destroyed: keep draining so the worker finishes; report the end
-                if let Msg::Done(ok, cancelled, _) = msg {
-                    finished_hidden(ok, cancelled);
+                if let Msg::Done(outcome, _) = msg {
+                    notify(outcome, false);
+                    crate::updates::check(|_: Value| {});
                 }
                 continue;
             };
@@ -245,21 +253,24 @@ fn start(u: &Rc<Updater>, dnf: Vec<String>, flatpak: Vec<String>) {
                     u.set_pulsing(true);
                 }
                 Msg::Line(line) => u.line(&line),
-                Msg::Done(ok, cancelled, restart) => u.finish(ok, cancelled, restart),
+                Msg::Done(outcome, restart) => u.finish(outcome, restart),
             }
         }
     });
 }
 
-/// Runs a shell command, sends its output line by line (both \n and \r end a line),
-/// returns the exit code. `system`: the first line means the password was accepted.
-fn run(tx: &async_channel::Sender<Msg>, script: &str, system: bool) -> i32 {
-    let child = Command::new("sh").args(["-c", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+/// Runs a shell command, sends its output line by line (both \n and \r end a line).
+/// Returns the exit code and whether pkexec said there is no polkit agent.
+/// `system`: the first line from dnf means the password was accepted.
+fn run(tx: &async_channel::Sender<Msg>, script: &str, system: bool) -> (i32, bool) {
+    // English output: pkexec's error below is matched as text
+    let child = cmd("sh").args(["-c", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let Ok(mut child) = child else {
         let _ = tx.send_blocking(Msg::Line(format!("Could not start: {script}")));
-        return 1;
+        return (1, false);
     };
     let mut first = system;
+    let mut no_agent = false;
     if let Some(mut out) = child.stdout.take() {
         let mut buf = [0u8; 4096];
         let mut line = Vec::new();
@@ -274,7 +285,12 @@ fn run(tx: &async_channel::Sender<Msg>, script: &str, system: bool) -> i32 {
                     if text.trim().is_empty() {
                         continue;
                     }
-                    if first {
+                    // “Error executing command as another user: No authentication agent found.”
+                    if text.contains("No authentication agent") {
+                        no_agent = true;
+                    } else if text.starts_with("Error executing command as another user") {
+                        // pkexec failed, dnf didn't start
+                    } else if first {
                         first = false;
                         let _ = tx.send_blocking(Msg::Step("Updating the system…", "Downloading and installing system packages".into()));
                     }
@@ -285,7 +301,7 @@ fn run(tx: &async_channel::Sender<Msg>, script: &str, system: bool) -> i32 {
             }
         }
     }
-    child.wait().ok().and_then(|s| s.code()).unwrap_or(1)
+    (child.wait().ok().and_then(|s| s.code()).unwrap_or(1), no_agent)
 }
 
 /// “[ 12/120]” or “12/120” at the start of a line → (12, 120)
@@ -326,19 +342,23 @@ impl Updater {
         }
     }
 
-    fn finish(&self, ok: bool, cancelled: bool, restart: bool) {
+    fn finish(&self, outcome: Outcome, restart: bool) {
         self.running.set(false);
         self.set_pulsing(false);
         self.icon.remove_css_class("updater-icon");
-        let (icon, class, title, subtitle) = if cancelled {
-            ("\u{f05e}", "updater-icon-warn", "Update cancelled", "Nothing was changed. The password is needed to update the system.")
-        } else if !ok {
-            ("\u{f071}", "updater-icon-error", "Update didn't finish", "Something went wrong. Open Details to see why.")
-        } else if restart {
-            ("\u{f00c}", "updater-icon-ok", "Updated", "Restart the computer to start using the new system parts.")
-        } else {
-            ("\u{f00c}", "updater-icon-ok", "Everything is up to date", "All updates are installed.")
+        let (icon, class, title, subtitle) = match outcome {
+            Outcome::Cancelled => ("\u{f05e}", "updater-icon-warn", "Update cancelled", "Nothing was changed. The password is needed to update the system."),
+            Outcome::NoAgent => (
+                "\u{f071}",
+                "updater-icon-error",
+                "No password dialog",
+                "No polkit agent is running, so the system can't ask for your password. Start one (e.g. lxpolkit from your Sway config) and try again.",
+            ),
+            Outcome::Failed => ("\u{f071}", "updater-icon-error", "Update didn't finish", "Something went wrong. Open Details to see why."),
+            Outcome::Updated if restart => ("\u{f00c}", "updater-icon-ok", "Updated", "Restart the computer to start using the new system parts."),
+            Outcome::Updated => ("\u{f00c}", "updater-icon-ok", "Everything is up to date", "All updates are installed."),
         };
+        let ok = outcome == Outcome::Updated;
         self.icon.set_text(icon);
         self.icon.add_css_class(class);
         self.title.set_text(title);
@@ -352,7 +372,7 @@ impl Updater {
         self.restart.set_visible(ok && restart);
         if !self.window.is_visible() {
             // hidden: tell with a notification and drop the window
-            notify(ok, cancelled, restart);
+            notify(outcome, restart);
             UPDATER.with(|u| u.borrow_mut().take());
             self.window.destroy();
             glib::idle_add_local_once(return_memory);
@@ -362,20 +382,13 @@ impl Updater {
     }
 }
 
-fn finished_hidden(ok: bool, cancelled: bool) {
-    notify(ok, cancelled, false);
-    crate::updates::check(|_: Value| {});
-}
-
-fn notify(ok: bool, cancelled: bool, restart: bool) {
-    let (title, body) = if cancelled {
-        ("Update cancelled", "Nothing was changed.")
-    } else if !ok {
-        ("Update didn't finish", "Open Updates in the bar to try again.")
-    } else if restart {
-        ("System updated", "Restart to start using the new system parts.")
-    } else {
-        ("System updated", "Everything is up to date.")
+fn notify(outcome: Outcome, restart: bool) {
+    let (title, body) = match outcome {
+        Outcome::Cancelled => ("Update cancelled", "Nothing was changed."),
+        Outcome::NoAgent => ("Update couldn't ask for your password", "No polkit agent is running (e.g. lxpolkit)."),
+        Outcome::Failed => ("Update didn't finish", "Open Updates in the bar to try again."),
+        Outcome::Updated if restart => ("System updated", "Restart to start using the new system parts."),
+        Outcome::Updated => ("System updated", "Everything is up to date."),
     };
     background("notify-send", &["-i", "system-software-update", title, body]);
 }

@@ -86,7 +86,7 @@ pub fn nmcli(args: Vec<String>, done: &'static str, error: &'static str) {
     in_background(
         move || {
             let a: Vec<&str> = args.iter().map(String::as_str).collect();
-            std::process::Command::new("nmcli").args(&a).output().map(|v| v.status.success()).unwrap_or(false)
+            crate::common::cmd("nmcli").args(&a).output().map(|v| v.status.success()).unwrap_or(false)
         },
         move |ok| {
             super::notify(if ok { done } else { error });

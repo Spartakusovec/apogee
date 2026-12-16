@@ -3,7 +3,7 @@
 //! (an output monitor) and pavucontrol's level meters don't count.
 
 use std::io::{BufRead, BufReader};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -42,7 +42,7 @@ fn detect() {
 pub fn watch() {
     std::thread::spawn(|| loop {
         detect();
-        let mut c = Command::new("pactl");
+        let mut c = crate::common::cmd("pactl");
         c.arg("subscribe").stdout(Stdio::piped()).stderr(Stdio::null());
         // end with the daemon (otherwise it would hang around after a restart)
         unsafe {

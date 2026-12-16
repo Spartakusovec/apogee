@@ -73,6 +73,7 @@ include ~/.config/sway/colors                 # colours from the wallpaper
 exec $scripts/apogee-watch.sh                 # Apogee, restarted if it ever crashes
 exec $scripts/night-light.sh
 exec $scripts/idle.sh
+exec lxpolkit                                 # password dialogs (any polkit agent works)
 bindsym $mod+space exec ~/.local/bin/apogee spotlight
 bindsym $mod+x     exec ~/.local/bin/apogee dock
 bindsym XF86AudioRaiseVolume exec ~/.local/bin/apogee osd vol-up
@@ -113,7 +114,12 @@ the dialog position. At the end it checks for crashes. Screenshots land in `test
 
 ## Requirements and limits
 
+**Distribution:** Fedora 44 or newer. Apogee needs GTK 4.20, which most other distributions don't
+ship yet; installing updates uses `dnf` and Flatpak, and the Sway patch builds RPMs. Other
+distributions would need changes there.
+
 **Needed at runtime:** Sway, NetworkManager, PipeWire (with `pactl` / `wpctl`), BlueZ, UPower,
+a polkit agent such as `lxpolkit` (password dialogs; Apogee warns once per login when none runs),
 the *Font Awesome 6 Free* and *Adwaita Sans* fonts, `brightnessctl`, `grim` + `slurp`
 (screenshots), `wf-recorder` (screen recording), `cliphist` (clipboard history), `gtklock`
 (lock), `wlsunset` (night light) and `tuned` with its power-profiles interface (power modes).
