@@ -188,6 +188,11 @@ fn scan(device: &str) {
     if dbus::call(true, NM, device, WIRELESS, "RequestScan", Some(&(options,).to_variant()), 2000).is_err() {
         return;
     }
+    // without LastScan (older NetworkManager) there is nothing to wait for: a scan takes about 3 s
+    if before.is_none() {
+        std::thread::sleep(Duration::from_secs(3));
+        return;
+    }
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
         std::thread::sleep(Duration::from_millis(250));
@@ -236,6 +241,11 @@ pub fn saved_wifi() -> Result<Vec<String>, String> {
 pub fn active_connections() -> Result<Vec<String>, String> {
     let v = dbus::get(true, NM, NM_PATH, NM, "ActiveConnections")?;
     Ok(v.get::<Vec<gtk::glib::variant::ObjectPath>>().unwrap_or_default().iter().map(|p| active_name(p.as_str())).collect())
+}
+
+/// Is Wi-Fi switched on? Err when NetworkManager doesn't answer.
+pub fn wifi_on() -> Result<bool, String> {
+    Ok(dbus::get(true, NM, NM_PATH, NM, "WirelessEnabled")?.get::<bool>() == Some(true))
 }
 
 /// Is the Wi-Fi radio switched off (airplane mode)?

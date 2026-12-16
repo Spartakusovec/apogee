@@ -350,6 +350,16 @@ pub fn windows() -> Vec<Window> {
     result
 }
 
+/// `swaymsg -r -t <kind>` (get_outputs, get_inputs…) as JSON objects; Err when Sway doesn't answer.
+pub fn query(kind: &str) -> Result<Vec<serde_json::Value>, String> {
+    let o = crate::common::cmd("swaymsg").args(["-r", "-t", kind]).output().map_err(|e| format!("swaymsg: {e}"))?;
+    if !o.status.success() {
+        let why = String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("").to_string();
+        return Err(if why.is_empty() { "Sway didn't answer".into() } else { why });
+    }
+    serde_json::from_slice::<serde_json::Value>(&o.stdout).ok().and_then(|v| v.as_array().cloned()).ok_or_else(|| "Sway sent something unexpected".into())
+}
+
 /// Sends a command to Sway; what Sway refuses goes to the error log.
 pub fn command(command: &str) {
     match Connection::new().map(|mut c| c.run_command(command)) {

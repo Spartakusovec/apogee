@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::sway_conf;
 use super::ui::*;
-use crate::common::{settings, command, save_settings};
+use crate::common::{settings, save_settings};
 
 /// layout: (xkb_layout, xkb_variant, name)
 const LAYOUTS: &[(&str, &str, &str)] = &[
@@ -44,11 +44,12 @@ fn layouts() -> Vec<(String, String)> {
 /// Before the layouts are first changed here: the ones Sway uses now (it reports their names,
 /// e.g. “Czech”, which LAYOUTS turns back into codes); otherwise English (US), the XKB default.
 fn current_layouts() -> Vec<(String, String)> {
-    let v: Value = serde_json::from_str(&command("swaymsg", &["-r", "-t", "get_inputs"])).unwrap_or_default();
-    let names: Vec<String> = v
-        .as_array()
-        .into_iter()
-        .flatten()
+    let inputs = crate::sway::query("get_inputs").unwrap_or_else(|e| {
+        crate::common::log(&format!("keyboard layouts: {e}"));
+        Vec::new()
+    });
+    let names: Vec<String> = inputs
+        .iter()
         .filter(|i| i["type"].as_str() == Some("keyboard"))
         .filter_map(|i| i["xkb_layout_names"].as_array())
         .find(|a| !a.is_empty())
@@ -72,8 +73,7 @@ fn save_layouts(r: &[(String, String)]) {
 
 /// Current libinput settings of a device type (touchpad / pointer), if one is connected.
 fn libinput(typ: &str) -> Option<Value> {
-    let v: Value = serde_json::from_str(&command("swaymsg", &["-r", "-t", "get_inputs"])).ok()?;
-    v.as_array()?.iter().find(|i| i["type"].as_str() == Some(typ)).map(|i| i["libinput"].clone())
+    crate::sway::query("get_inputs").ok()?.iter().find(|i| i["type"].as_str() == Some(typ)).map(|i| i["libinput"].clone())
 }
 
 /// Value: from settings.conf first, then from the device, otherwise the default.

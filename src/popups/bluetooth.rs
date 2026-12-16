@@ -13,7 +13,22 @@ struct Bluetooth {
 }
 
 pub fn fill(o: &Rc<Popup>) {
-    let enabled = bluetooth_enabled();
+    // no adapter or no BlueZ: say so instead of a switch that does nothing
+    let enabled = match bt::state() {
+        Ok(Some(on)) => on,
+        problem => {
+            let why = match problem {
+                Err(e) => format!("Couldn't reach Bluetooth: {e}"),
+                _ => "This computer has no Bluetooth adapter".into(),
+            };
+            o.panel.append(&title("Bluetooth", ""));
+            let l = label(&why, &["dim"]);
+            l.set_wrap(true);
+            l.set_max_width_chars(40);
+            o.panel.append(&l);
+            return;
+        }
+    };
     let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
     let b = Rc::new(Bluetooth { o: o.clone(), list: list.clone() });
     let b2 = b.clone();

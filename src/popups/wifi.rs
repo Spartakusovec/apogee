@@ -23,7 +23,19 @@ struct Wifi {
 }
 
 pub fn fill(o: &Rc<Popup>) {
-    let enabled = wifi_enabled();
+    // NetworkManager not answering: say so instead of a switch that looks off
+    let enabled = match net::wifi_on() {
+        Ok(on) => on,
+        Err(e) => {
+            o.panel.append(&title("Wi-Fi", ""));
+            let l = label(&format!("Couldn't read Wi-Fi networks: {e}"), &["dim"]);
+            l.set_wrap(true);
+            l.set_max_width_chars(40);
+            o.panel.append(&l);
+            o.panel.append(&link_settings(o, "Wi-Fi settings…", crate::settings::Page::Wifi));
+            return;
+        }
+    };
     let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
     let password_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let w = Rc::new(Wifi { o: o.clone(), list: list.clone(), password_box: password_box.clone() });

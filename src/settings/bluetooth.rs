@@ -7,7 +7,7 @@ use gtk::prelude::*;
 
 use super::ui::*;
 use crate::bluetooth::{self as bt, paired};
-use crate::common::{bluetooth_enabled, in_background};
+use crate::common::in_background;
 
 /// A Bluetooth action in the background; then a toast (`done`, or `error` with BlueZ's reason) and a page rebuild.
 fn bt_action(action: impl FnOnce() -> Result<(), String> + Send + 'static, done: String, error: String) {
@@ -22,8 +22,18 @@ fn bt_action(action: impl FnOnce() -> Result<(), String> + Send + 'static, done:
 
 pub fn create() -> gtk::Widget {
     let s = page("Bluetooth");
-    let enabled = bluetooth_enabled();
     let main = group(&s, "", "");
+    let enabled = match bt::state() {
+        Ok(Some(on)) => on,
+        Ok(None) => {
+            add_row(&main, "", "No Bluetooth adapter", "This computer has no Bluetooth", None);
+            return s.upcast();
+        }
+        Err(e) => {
+            add_row(&main, "\u{f071}", "Couldn't reach Bluetooth", &e, None);
+            return s.upcast();
+        }
+    };
     switch_row(&main, "Bluetooth", "Headphones, speakers, mice and keyboards", enabled, |state| {
         bt_action(
             move || bt::set_powered(state),

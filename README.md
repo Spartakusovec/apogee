@@ -100,6 +100,7 @@ The full list is at the top of [`src/client.rs`](src/client.rs).
 
 ```bash
 cargo test                        # unit tests (fast, no Sway needed)
+bash tests/services.sh            # against mocked NetworkManager, BlueZ, UPower (needs python3-dbusmock)
 bash tests/smoke.sh               # build, then test
 bash tests/smoke.sh --no-build    # test the existing build
 SWAY=/path/to/sway bash tests/smoke.sh   # against another Sway (e.g. one without the patch)
@@ -112,6 +113,13 @@ is never touched. It opens every Settings page and popup and reads what each sho
 accessibility interface (AT-SPI, like a screen reader): the expected texts must be there and no
 error (“Couldn't …”). It clicks the bar with a virtual pointer. It answers a Wi-Fi password request with a virtual keyboard and checks the reply and
 the dialog position. At the end it checks for crashes. Screenshots land in `tests/out/`.
+
+`tests/services.sh` runs NetworkManager, BlueZ and UPower as python-dbusmock serves them, on the
+test's own system bus: the D-Bus protocol is real, the services and devices are not, so it can
+connect, pair and forget devices and switch Bluetooth without touching the computer's own. It
+checks every reader with no services at all (they must say why), then reading and every action
+on known devices (src/services_tests.rs), then the popups and Settings pages on those services,
+and again after NetworkManager and BlueZ stop: they must say so instead of showing empty lists.
 
 The unit tests cover what Apogee reads from other programs (`dnf`, `flatpak`, `wpctl`,
 `localectl`, `df`), checked against real output saved in `tests/fixtures/`, how it turns
@@ -171,7 +179,7 @@ and Spotlight, and Czech unit names in the converter, so Czech queries work too.
 | `src/music.rs`, `src/recording.rs`, `src/updates.rs`, `src/updater.rs`, `src/pomodoro.rs` | MPRIS, screenshots and recording, update checks and the System update window, Pomodoro |
 | `extras/` | theme generator, `set-wallpaper` and Sway scripts |
 | `sway-patch/` | the Sway patch for title bar buttons, maximize, snapping and minimize, with Fedora automation |
-| `tests/` | smoke test, virtual input tools, `tools/a11y-text.py` (reads the windows' text) and `fixtures/` (real command output for the unit tests) |
+| `tests/` | smoke test, `services.sh` with `mock/` (mocked system services), `lib.sh` (shared by both), virtual input tools, `tools/a11y-text.py` (reads the windows' text) and `fixtures/` (real command output for the unit tests) |
 | `docs/settings-design.md` | design notes for the Settings app |
 
 ## Licence

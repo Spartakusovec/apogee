@@ -98,9 +98,17 @@ pub fn paired() -> Result<Vec<Device>, String> {
     Ok(devices()?.into_iter().filter(|d| d.paired).collect())
 }
 
+/// Is Bluetooth on? Ok(None): the computer has no Bluetooth adapter; Err: BlueZ doesn't answer.
+pub fn state() -> Result<Option<bool>, String> {
+    match adapter()? {
+        None => Ok(None),
+        Some(a) => Ok(Some(dbus::get(true, BLUEZ, &a, ADAPTER, "Powered")?.get::<bool>() == Some(true))),
+    }
+}
+
 /// Is Bluetooth on? (false also without an adapter or BlueZ)
 pub fn powered() -> bool {
-    adapter().ok().flatten().is_some_and(|a| dbus::get(true, BLUEZ, &a, ADAPTER, "Powered").ok().and_then(|v| v.get::<bool>()) == Some(true))
+    state() == Ok(Some(true))
 }
 
 fn set(path: &str, iface: &str, name: &str, value: Variant) -> Result<(), String> {

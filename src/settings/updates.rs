@@ -31,6 +31,15 @@ fn ago(time: u64, now: u64) -> String {
     }
 }
 
+/// fwupdmgr's JSON answer; Err with its message when it gave none (fwupd not running, no internet…).
+fn fwupd_json(args: &[&str]) -> Result<Value, String> {
+    let o = crate::common::cmd("fwupdmgr").args(args).output().map_err(|e| format!("fwupdmgr: {e}"))?;
+    serde_json::from_slice::<Value>(&o.stdout).map_err(|_| {
+        let why = String::from_utf8_lossy(&o.stderr).lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+        if why.is_empty() { "fwupd didn't answer".into() } else { why }
+    })
+}
+
 #[derive(Debug, PartialEq)]
 enum PatchStatus {
     /// the patch's root script isn't installed (plain Fedora Sway)
@@ -125,14 +134,20 @@ pub fn create() -> gtk::Widget {
     in_background(
         || {
             let device = command("fwupdmgr", &["get-devices", "--json"]);
-            let updates = command("fwupdmgr", &["get-updates", "--json"]);
-            (serde_json::from_str::<Value>(&device).unwrap_or_default(), serde_json::from_str::<Value>(&updates).unwrap_or_default())
+            (serde_json::from_str::<Value>(&device).unwrap_or_default(), fwupd_json(&["get-updates", "--json"]))
         },
         move |(device, updates)| {
             if k2.root().is_none() {
                 return;
             }
             clear(&k2);
+            let updates = match updates {
+                Ok(u) => u,
+                Err(e) => {
+                    add_row(&k2, "\u{f071}", "Couldn't look for firmware updates", &e, None);
+                    return;
+                }
+            };
             let updates = updates["Devices"].as_array().cloned().unwrap_or_default();
             for z in updates.iter() {
                 let name = z["Name"].as_str().unwrap_or("Device").to_string();
@@ -142,8 +157,21 @@ pub fn create() -> gtk::Widget {
                     super::notify("Updating firmware – keep the charger plugged in…");
                     let id = id.clone();
                     in_background(
-                        move || std::process::Command::new("fwupdmgr").args(["update", &id, "-y", "--no-reboot-check"]).output().map(|v| v.status.success()).unwrap_or(false),
-                        |ok| super::notify(if ok { "Firmware updated – restart to finish" } else { "Firmware update failed" }),
+                        move || {
+                            let o = crate::common::cmd("fwupdmgr").args(["update", &id, "-y", "--no-reboot-check"]).output().map_err(|e| e.to_string())?;
+                            if o.status.success() {
+                                Ok(())
+                            } else {
+                                Err(String::from_utf8_lossy(&o.stderr).lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string())
+                            }
+                        },
+                        |r: Result<(), String>| {
+                            super::notify(&match r {
+                                Ok(()) => "Firmware updated – restart to finish".to_string(),
+                                Err(e) if e.is_empty() => "Firmware update failed".to_string(),
+                                Err(e) => format!("Firmware update failed: {e}"),
+                            })
+                        },
                     );
                 });
                 add_row(&k2, "\u{f2db}", &name, &format!("{} → {new_version}", z["Version"].as_str().unwrap_or("")), Some(install.upcast_ref()));

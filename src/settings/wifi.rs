@@ -11,7 +11,7 @@ use gtk::prelude::*;
 
 use super::ui::*;
 use super::wifi_details;
-use crate::common::{in_background, wifi_enabled};
+use crate::common::in_background;
 use crate::net::{self, Network};
 
 /// how many available networks to show before the list collapses
@@ -66,8 +66,14 @@ const WIFI_ICON: &str = "\u{f1eb}";
 pub fn create() -> gtk::Widget {
     let s = page("Wi-Fi");
     EXPANDED.with(|r| r.set(false));
-    let enabled = wifi_enabled();
     let main = group(&s, "", "");
+    let enabled = match net::wifi_on() {
+        Ok(on) => on,
+        Err(e) => {
+            add_row(&main, "\u{f071}", "Couldn't read Wi-Fi networks", &e, None);
+            return s.upcast();
+        }
+    };
     switch_row(&main, "Wi-Fi", "Connect to wireless networks", enabled, |state| {
         crate::common::background("nmcli", &["radio", "wifi", if state { "on" } else { "off" }]);
         super::notify(if state { "Wi-Fi on, looking for networks…" } else { "Wi-Fi off" });

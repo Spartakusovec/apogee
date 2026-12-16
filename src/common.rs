@@ -206,9 +206,7 @@ pub fn warn_without_polkit_agent() {
 
 /// Is Wi-Fi on (NetworkManager)?
 pub fn wifi_enabled() -> bool {
-    dbus_property(true, "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "WirelessEnabled")
-        .and_then(|v| v.get::<bool>())
-        .unwrap_or(false)
+    crate::net::wifi_on() == Ok(true)
 }
 
 /// Is Bluetooth on (bluez)?

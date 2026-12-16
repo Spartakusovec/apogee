@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::sway_conf;
 use super::ui::*;
 use crate::popups::brightness as night;
-use crate::common::{in_background, command};
+use crate::common::in_background;
 
 const SCALES: [f64; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 0.0];
 
@@ -77,11 +77,18 @@ pub fn create() -> gtk::Widget {
     s.append(&wrapper);
     let o2 = wrapper.clone();
     in_background(
-        || serde_json::from_str::<Value>(&command("swaymsg", &["-r", "-t", "get_outputs"])).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default(),
+        || crate::sway::query("get_outputs"),
         move |outputs| {
             if o2.root().is_none() {
                 return;
             }
+            let outputs = match outputs {
+                Ok(o) => o,
+                Err(e) => {
+                    add_row(&group(&o2, "", ""), "\u{f071}", "Couldn't read the screens", &e, None);
+                    return;
+                }
+            };
             let several = outputs.len() > 1;
             for v in &outputs {
                 screen(&o2, v, several);
@@ -168,7 +175,13 @@ fn screen(page: &gtk::Box, v: &Value, several: bool) {
 
 /// A second monitor next to the laptop (position from the built-in screen's width).
 fn place(name: &str, target: u32) {
-    let outputs: Vec<Value> = serde_json::from_str::<Value>(&command("swaymsg", &["-r", "-t", "get_outputs"])).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    let outputs = match crate::sway::query("get_outputs") {
+        Ok(o) => o,
+        Err(e) => {
+            super::notify(&format!("Couldn't move the monitor: {e}"));
+            return;
+        }
+    };
     let rect = |n: &Value| (n["rect"]["width"].as_i64().unwrap_or(1920), n["rect"]["height"].as_i64().unwrap_or(1080));
     let Some(notebook) = outputs.iter().find(|v| v["name"].as_str().is_some_and(|n| n.starts_with("eDP"))) else { return };
     let Some(monitor) = outputs.iter().find(|v| v["name"].as_str() == Some(name)) else { return };

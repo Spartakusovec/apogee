@@ -6,6 +6,8 @@ mod updates;
 mod updater;
 mod net;
 mod dbus;
+#[cfg(test)]
+mod services_tests;
 mod bluetooth;
 mod apps;
 mod dock;
@@ -73,6 +75,10 @@ fn daemon() {
     std::env::set_var("GSK_RENDERER", "cairo");
     std::env::set_var("GDK_DISABLE", "gl,vulkan,dmabuf");
     gtk::init().expect("GTK init");
+    // the name screen readers (and tests/tools/a11y-text.py) see: GTK takes it from the program name;
+    // without one the bar, dock and popups were “Unnamed” until the Settings window set its own
+    glib::set_application_name("Apogee");
+    glib::set_prgname(Some("apogee"));
     // GTK read GDK_DISABLE at start (it won't use OpenGL or Vulkan any more, it draws on the CPU).
     // But programs started by the daemon (dock, links in popups…) should get a normal environment.
     match original_renderer {

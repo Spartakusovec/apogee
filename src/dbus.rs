@@ -28,11 +28,28 @@ fn readable(e: &glib::Error) -> String {
     }
 }
 
+/// The service a D-Bus name belongs to, as people know it.
+fn service_name(dest: &str) -> &str {
+    match dest {
+        "org.freedesktop.NetworkManager" => "NetworkManager",
+        "org.bluez" => "The Bluetooth service (BlueZ)",
+        "org.freedesktop.UPower" => "UPower",
+        other => other,
+    }
+}
+
 /// Calls a method; `timeout_ms` how long to wait for the answer.
 pub fn call(system: bool, dest: &str, path: &str, iface: &str, method: &str, args: Option<&Variant>, timeout_ms: i32) -> Result<Variant, String> {
     bus(system)?
         .call_sync(Some(dest), path, iface, method, args, None, gio::DBusCallFlags::NONE, timeout_ms, gio::Cancellable::NONE)
-        .map_err(|e| readable(&e))
+        .map_err(|e| {
+            // the service isn't running (not installed, stopped, crashed)
+            if e.message().contains("org.freedesktop.DBus.Error.ServiceUnknown") || e.message().contains("org.freedesktop.DBus.Error.NameHasNoOwner") {
+                format!("{} isn't running", service_name(dest))
+            } else {
+                readable(&e)
+            }
+        })
 }
 
 /// All properties of `iface` on the object at `path`.
