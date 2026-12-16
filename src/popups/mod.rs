@@ -73,6 +73,7 @@ pub fn command(kind: &str, argument: &str) {
             crate::recording::record(mode, sound)
         }
         "check-updates" => crate::updates::check(|_| {}),
+        "install-updates" => crate::updates::install(),
         _ => toggle(kind),
     }
 }

@@ -44,8 +44,8 @@ desktop that feels like GNOME or macOS, while Sway stays a normal, tiling-capabl
 - **Sway settings** changed in the Settings app go to `~/.config/sway/settings.conf`, which the
   main Sway config includes last.
 - **Things that need root** (battery conservation mode, time zone, password, firmware) go
-  through `pkexec` / polkit dialogs. The one exception: installing system updates still opens a
-  terminal window to show progress.
+  through `pkexec` / polkit dialogs, including system updates (a “System update” window shows
+  the progress, with the full log under Details).
 
 The numbers on the author's laptop (i5-7300HQ, 8 GB RAM): the whole desktop around Sway uses
 57 MB of memory (PSS; it was 100 MB with waybar, mako, nwg-dock and scripts). Popups open in

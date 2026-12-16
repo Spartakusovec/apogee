@@ -4,6 +4,7 @@
 
 mod migrate;
 mod updates;
+mod updater;
 mod apps;
 mod dock;
 mod network_secrets;

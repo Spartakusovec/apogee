@@ -14,8 +14,8 @@ One app for everything that would otherwise need a terminal. Everything on scree
 - **Changes apply immediately**, no Apply button. Exception: resolution and scale ask “Keep these
   settings?” for 15 seconds and go back otherwise (like GNOME).
 - **Almost never a terminal:** things that need root (battery conservation mode, time zone,
-  password, firmware) ask for the password through polkit. System updates still open a terminal
-  to show progress.
+  password, firmware, system updates) ask for the password through polkit; updates show their
+  progress in their own window.
 - **Search** in the sidebar matches page names and keywords (English, plus Czech synonyms so
   Czech words find pages too). Enter jumps to the first match. Ctrl+F focuses the search.
 - **Where settings are stored:** where they belong – NetworkManager, BlueZ, gsettings,
@@ -56,4 +56,4 @@ Updates (system, Flatpak, firmware, the patched Sway), About (hardware, software
 ## Ideas for later
 
 Editing keyboard shortcuts, arranging monitors by dragging, printers, accessibility (high
-contrast, zoom), screen sharing settings, installing updates in the window with progress.
+contrast, zoom), screen sharing settings.

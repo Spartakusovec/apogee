@@ -285,6 +285,23 @@ window.settings picture.avatar {{ border-radius: 100%; background: {surface}; }}
 window.settings label.keys {{ background: {surface}; border-radius: 8px; padding: 3px 9px; font-size: 13px; font-weight: 600; }}
 window.settings label.toast {{ background: alpha({text}, 0.94); color: {base}; padding: 10px 18px; border-radius: 20px; font-weight: 600; }}
 
+/* the System update window (updater.rs) */
+window.updater .updater-body {{ margin: 24px 26px 20px 26px; }}
+window.updater label.updater-icon, window.updater label.updater-icon-ok, window.updater label.updater-icon-warn, window.updater label.updater-icon-error {{
+    font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 24px; min-width: 56px; min-height: 56px; border-radius: 100%; }}
+window.updater label.updater-icon {{ background: alpha({accent}, 0.16); color: {accent}; }}
+window.updater label.updater-icon-ok {{ background: alpha({green}, 0.16); color: {green}; }}
+window.updater label.updater-icon-warn {{ background: alpha({yellow}, 0.16); color: {yellow}; }}
+window.updater label.updater-icon-error {{ background: alpha({red}, 0.16); color: {red}; }}
+window.updater label.updater-title {{ font-size: 20px; font-weight: 700; }}
+window.updater label.updater-line {{ font-family: monospace; font-size: 12px; min-height: 16px; }}
+window.updater progressbar trough {{ background: {surface}; border-radius: 8px; min-height: 8px; border: none; }}
+window.updater progressbar progress {{ background: {accent}; border-radius: 8px; min-height: 8px; border: none; }}
+window.updater expander-widget title label, window.updater expander title label {{ color: {dim}; font-size: 13px; }}
+window.updater textview, window.updater textview text {{ background: {mantle}; color: {dim}; font-size: 12px; }}
+window.updater scrolledwindow {{ border: 1px solid {surface}; border-radius: 10px; margin-top: 8px; }}
+window.updater button.main, window.updater button.secondary {{ padding: 7px 18px; }}
+
 /* almost transparent strip the cursor can hit (the dock's trigger strip) */
 .strip {{ background: rgba(0, 0, 0, 0.01); }}
 

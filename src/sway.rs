@@ -13,7 +13,7 @@ use crate::panel::{escape, publish};
 static ORDER: Mutex<Vec<i64>> = Mutex::new(Vec::new());
 
 /// Apps whose new windows stay floating even on a tiled workspace (dialogs, small windows)
-const ALWAYS_FLOATING: [&str; 5] = ["pavucontrol", "blueman", "nm-connection-editor", "Calculator", "lxpolkit"];
+const ALWAYS_FLOATING: [&str; 6] = ["pavucontrol", "blueman", "nm-connection-editor", "Calculator", "lxpolkit", "apogee-updates"];
 
 /// Watches windows and workspaces in the background: window order, bar modules and new windows on
 /// tiled workspaces (replaced several shell scripts).

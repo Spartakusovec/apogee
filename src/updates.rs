@@ -116,9 +116,7 @@ pub fn watch() {
     });
 }
 
-/// Opens a terminal with the update (sudo wants a password), and checks again at the end.
+/// Opens the “System update” window (updater.rs), which installs everything and checks again at the end.
 pub fn install() {
-    let script = "sudo dnf upgrade --refresh; echo; flatpak update; ~/.local/bin/apogee check-updates; \
-                  echo; read -rp 'Done. Press Enter to close this window.'";
-    background("ptyxis", &["--new-window", "-T", "System update", "--", "bash", "-c", script]);
+    crate::updater::open();
 }

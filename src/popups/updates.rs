@@ -1,4 +1,4 @@
-//! Updates: list of packages (dnf) and apps (Flatpak), install in a terminal, check again.
+//! Updates: list of packages (dnf) and apps (Flatpak), install in a window, check again.
 
 use std::rc::Rc;
 
@@ -61,7 +61,7 @@ fn show(o: &Rc<Popup>, v: &Value) {
         scroll.set_child(Some(&content));
         o.panel.append(&scroll);
 
-        let install = gtk::Button::with_label("Install in a terminal…");
+        let install = gtk::Button::with_label("Install updates");
         install.add_css_class("main-action");
         let weak = Rc::downgrade(o);
         install.connect_clicked(move |_| {

@@ -25,6 +25,7 @@
 //!     apogee record area|window|screen [off|system|microphone] – record the screen
 //!     apogee recording-stop      – stop recording the screen
 //!     apogee check-updates       – check for updates now
+//!     apogee install-updates     – install them in the System update window
 //!
 //! This client only sends a message to the daemon over $XDG_RUNTIME_DIR/apogee.sock. It doesn't load GTK,
 //! so it is instant and small. If the daemon isn't running, it starts it.
