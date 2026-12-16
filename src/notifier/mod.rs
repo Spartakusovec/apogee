@@ -117,10 +117,7 @@ fn load_history() -> Vec<Notification> {
 
 fn save_history() {
     let v: Vec<Value> = HISTORY.with(|h| h.borrow().iter().map(to_json).collect());
-    if let Some(s) = file_history().parent() {
-        let _ = std::fs::create_dir_all(s);
-    }
-    let _ = std::fs::write(file_history(), Value::Array(v).to_string());
+    let _ = crate::common::write_atomic(&file_history(), &Value::Array(v).to_string());
 }
 
 /// A notification in the shape the popup under the bell reads.

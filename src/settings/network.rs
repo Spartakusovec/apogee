@@ -5,7 +5,8 @@ use gtk::prelude::*;
 
 use super::ui::*;
 use super::wifi_details;
-use crate::common::{in_background, command};
+use crate::common::in_background;
+use crate::net;
 
 struct State {
     /// (device, state, connection)
@@ -17,39 +18,24 @@ struct State {
 }
 
 fn load() -> State {
-    let wired = command("nmcli", &["-t", "-e", "no", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev"])
-        .lines()
-        .filter_map(|r| {
-            let c: Vec<&str> = r.splitn(4, ':').collect();
-            (c.len() == 4 && c[1] == "ethernet").then(|| (c[0].to_string(), c[2].to_string(), c[3].to_string()))
+    let wired = net::devices().into_iter().filter(|d| d.kind == "ethernet").map(|d| (d.name, d.state, d.connection)).collect();
+    let active = net::active_connections();
+    let connections = net::connections();
+    let hotspot = connections.iter().any(|(name, _)| name == "Hotspot" && active.contains(name));
+    let vpn = connections
+        .into_iter()
+        .filter(|(_, kind)| matches!(kind.as_str(), "vpn" | "wireguard"))
+        .map(|(name, kind)| {
+            let on = active.contains(&name);
+            (name, kind, on)
         })
         .collect();
-    let active = command("nmcli", &["-t", "-e", "no", "-f", "NAME", "connection", "show", "--active"]);
-    let active: Vec<&str> = active.lines().collect();
-    let mut hotspot = false;
-    let vpn = command("nmcli", &["-t", "-e", "no", "-f", "NAME,TYPE", "connection", "show"])
-        .lines()
-        .filter_map(|r| {
-            let (n, t) = r.rsplit_once(':')?;
-            if n == "Hotspot" && active.contains(&n) {
-                hotspot = true;
-            }
-            matches!(t, "vpn" | "wireguard").then(|| (n.to_string(), t.to_string(), active.contains(&n)))
-        })
-        .collect();
-    let airplane = command("nmcli", &["radio", "all"]).lines().nth(1).is_some_and(|r| r.split_whitespace().nth(1) == Some("disabled"));
-    State { wired, vpn, hotspot, airplane }
+    State { wired, vpn, hotspot, airplane: net::airplane() }
 }
 
 /// nmcli in the background, then a toast and a page rebuild.
 fn nmcli(args: Vec<String>, done: &'static str) {
-    in_background(
-        move || crate::common::cmd("nmcli").args(&args).output().map(|v| (v.status.success(), String::from_utf8_lossy(&v.stderr).lines().next().unwrap_or("").replace("Error: ", ""))).unwrap_or((false, String::new())),
-        move |(ok, error)| {
-            super::notify(&if ok { done.to_string() } else { format!("Didn't work: {error}") });
-            super::refresh("network");
-        },
-    );
+    super::run("network", "nmcli", args, done, "Didn't work", true);
 }
 
 fn t(s: &str) -> String {
@@ -76,7 +62,7 @@ pub fn create() -> gtk::Widget {
 }
 
 fn show(s: &gtk::Box, st: &State) {
-    // letadlo
+    // airplane mode
     let card = group(s, "", "");
     switch_row(&card, "Airplane mode", "Turns off Wi-Fi and Bluetooth", st.airplane, |z| {
         crate::common::background("rfkill", &[if z { "block" } else { "unblock" }, "bluetooth"]);

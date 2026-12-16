@@ -235,7 +235,7 @@ pub fn create() -> gtk::Widget {
     switcher(&card, "pointer", "natural_scroll", "Natural scrolling", "", value("pointer", "natural_scroll", &li, "natural_scroll", "disabled") == "enabled");
     switcher(&card, "pointer", "left_handed", "Left-handed", "Swaps the left and right buttons", value("pointer", "left_handed", &li, "left_handed", "disabled") == "enabled");
 
-    // gesta
+    // gestures
     let card = group(&s, "Gestures", "");
     for (gesture, co) in [
         ("4 fingers left / right", "Next / previous workspace"),

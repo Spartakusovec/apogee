@@ -50,12 +50,7 @@ fn load() -> Info {
         }
         graphics.push(name_pci(vendor.trim_start_matches("0x"), number.trim_start_matches("0x")));
     }
-    let df = command("df", &["-h", "--output=size,avail", "/"]);
-    let disk = df.lines().nth(1).map(|r| {
-        let c: Vec<&str> = r.split_whitespace().collect();
-        let gb = |x: &str| format!("{} {}B", x.trim_end_matches(char::is_alphabetic), x.trim_start_matches(|z: char| z.is_ascii_digit() || z == '.'));
-        format!("{}, {} free", gb(c.first().unwrap_or(&"")), gb(c.get(1).unwrap_or(&"")))
-    }).unwrap_or_default();
+    let disk = disk_text(&command("df", &["-h", "--output=size,avail", "/"]));
     let os = read("/etc/os-release");
     let system = os.lines().find_map(|r| r.strip_prefix("PRETTY_NAME=")).unwrap_or("").trim_matches('"').to_string();
     let seconds: f64 = read("/proc/uptime").split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -194,4 +189,23 @@ fn name_pci(vendor: &str, number: &str) -> String {
         }
     }
     format!("{vendor_name} graphics ({vendor}:{number})").trim().to_string()
+}
+
+/// `df -h --output=size,avail /` → “359 GB, 100 GB free”.
+fn disk_text(df: &str) -> String {
+    let Some(row) = df.lines().nth(1) else { return String::new() };
+    let c: Vec<&str> = row.split_whitespace().collect();
+    // “359G” → “359 GB”, “1.8T” → “1.8 TB”
+    let unit = |x: &str| format!("{} {}B", x.trim_end_matches(char::is_alphabetic), x.trim_start_matches(|z: char| z.is_ascii_digit() || z == '.'));
+    format!("{}, {} free", unit(c.first().unwrap_or(&"")), unit(c.get(1).unwrap_or(&"")))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn disk() {
+        assert_eq!(super::disk_text(include_str!("../../tests/fixtures/df-h.txt")), "359 GB, 100 GB free");
+        assert_eq!(super::disk_text(" Size Avail\n 1.8T  640G\n"), "1.8 TB, 640 GB free");
+        assert_eq!(super::disk_text(""), "");
+    }
 }

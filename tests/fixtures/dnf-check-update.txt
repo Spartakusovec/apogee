@@ -1,0 +1,6 @@
+firefox.x86_64                                      146.0-1.fc44                          updates
+kernel-core.x86_64                                  6.18.2-200.fc44                       updates
+grub2-tools-efi.x86_64                              1:2.12-30.fc44                        updates
+Obsoleting packages
+grub2-tools-efi.x86_64                              1:2.12-30.fc44                        updates
+    grub2-efi-x64-modules.noarch                    1:2.12-28.fc44                        @System

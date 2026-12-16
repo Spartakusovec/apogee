@@ -17,7 +17,7 @@ const ROWS: usize = 10;
 
 fn debug(message: &str) {
     if std::env::var_os("APOGEE_DEBUG").is_some() {
-        eprintln!("[prepinac {:?}] {message}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() % 100000).unwrap_or(0));
+        eprintln!("[switcher {:?}] {message}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() % 100000).unwrap_or(0));
     }
 }
 const ICON: i32 = 38;

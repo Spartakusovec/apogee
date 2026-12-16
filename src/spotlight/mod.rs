@@ -256,7 +256,7 @@ fn write_usage(id: &str) {
     save_settings("spotlight", v);
 }
 
-/// Ikona souboru podle typu.
+/// Icon of a file by its type.
 fn icon_files(path: &Path) -> gtk::Image {
     let icon = if path.is_dir() {
         gio::ThemedIcon::new("folder").upcast::<gio::Icon>()

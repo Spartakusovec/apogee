@@ -107,7 +107,7 @@ pub fn create() -> gtk::Widget {
     field.connect_activate(|e| accounts("SetRealName", e.text().trim().to_string(), "Name changed"));
     add_row(&card, "\u{f007}", "Full name", "Shown on the lock screen. Press Enter to save.", Some(field.upcast_ref()));
 
-    // heslo
+    // password
     let card = group(&s, "Password", "You'll be asked for your current password first.");
     let new = gtk::PasswordEntry::new();
     new.set_show_peek_icon(true);

@@ -44,20 +44,53 @@ fn to_panel(v: &Value) {
     publish("updates", if n > 0 { json!({"text": format!("\u{f019}  {n}"), "class": "available"}) } else { json!({"text": ""}) });
 }
 
-/// Finds the updates (slow: downloads the package lists, call outside GTK).
-fn detect() -> Value {
-    // lines “name.arch  version  repository” (dnf returns 100 when there are some)
-    let dnf: Vec<Value> = command("nice", &["-n", "19", "dnf", "check-update", "-q"])
-        .lines()
+/// `dnf check-update -q` → [name, version]; lines “name.arch  version  repository”.
+/// The “Obsoleting packages” section that may follow repeats packages, so reading stops there.
+pub fn parse_dnf(out: &str) -> Vec<Value> {
+    out.lines()
+        .take_while(|r| !r.starts_with("Obsoleting"))
         .filter_map(|r| {
             let parts: Vec<&str> = r.split_whitespace().collect();
             (parts.len() == 3 && parts[0].contains('.')).then(|| json!([parts[0].rsplit_once('.').map_or(parts[0], |(n, _)| n), parts[1]]))
         })
-        .collect();
-    // “flatpak remote-ls --updates” also lists things flatpak update doesn't update (other runtime
-    // branches), so ask flatpak update directly and answer the question with “n”:
-    // lines “ 1.  org.inkscape.Inkscape  stable  u  fedora  < 52 MB”
-    let flatpak: Vec<Value> = {
+        .collect()
+}
+
+/// `flatpak update` answered with “n” → [name, branch]; rows like
+/// “ 1.\t   \torg.freedesktop.Platform.GL.default\t25.08\tu\tflathub\t< 147.8 MB”.
+/// (`flatpak remote-ls --updates` would also list runtime branches flatpak update doesn't update.)
+pub fn parse_flatpak(out: &str) -> Vec<Value> {
+    out.lines()
+        .filter_map(|r| {
+            let parts: Vec<&str> = r.split_whitespace().collect();
+            parts.first()?.strip_suffix('.')?.parse::<u32>().ok()?;
+            let i = parts.iter().skip(1).position(|c| c.contains('.'))? + 1;
+            Some(json!([flatpak_name(parts[i]), parts.get(i + 1).copied().unwrap_or("")]))
+        })
+        .collect()
+}
+
+/// A readable name from a Flatpak id: an app by its last part (org.videolan.VLC → VLC), but runtimes
+/// and their extensions whole without “org.” (org.freedesktop.Platform.GL.default →
+/// freedesktop.Platform.GL.default: the last part alone would be just “default”), and
+/// translations / debug info with their app (org.mozilla.firefox.Locale → firefox (Locale)).
+pub fn flatpak_name(id: &str) -> String {
+    let parts: Vec<&str> = id.split('.').collect();
+    if parts.iter().any(|p| matches!(*p, "Platform" | "Sdk" | "BaseApp")) {
+        return parts[1.min(parts.len() - 1)..].join(".");
+    }
+    match parts.as_slice() {
+        [.., app, extra @ ("Locale" | "Debug" | "Sources")] => format!("{app} ({extra})"),
+        [.., last] => last.to_string(),
+        [] => id.to_string(),
+    }
+}
+
+/// Finds the updates (slow: downloads the package lists, call outside GTK).
+fn detect() -> Value {
+    let dnf = parse_dnf(&command("nice", &["-n", "19", "dnf", "check-update", "-q"]));
+    // flatpak update asks before doing anything: answer “n”, read the list
+    let flatpak = {
         use std::io::Write;
         use std::process::Stdio;
         crate::common::cmd("nice")
@@ -72,18 +105,8 @@ fn detect() -> Value {
                 }
                 p.wait_with_output()
             })
-            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .map(|o| parse_flatpak(&String::from_utf8_lossy(&o.stdout)))
             .unwrap_or_default()
-            .lines()
-            .filter_map(|r| {
-                let parts: Vec<&str> = r.split_whitespace().collect();
-                let order = parts.first()?.strip_suffix('.')?;
-                order.parse::<u32>().ok()?;
-                let id = parts.iter().skip(1).find(|c| c.contains('.'))?;
-                let i = parts.iter().position(|c| c == id)?;
-                Some(json!([id.rsplit('.').next().unwrap_or(id), parts.get(i + 1).copied().unwrap_or("")]))
-            })
-            .collect()
     };
     json!({"time": now(), "dnf": dnf, "flatpak": flatpak})
 }
@@ -95,10 +118,7 @@ pub fn check(done: impl FnOnce(Value) + 'static) {
     }
     in_background(detect, move |v| {
         CHECKING.with(|k| k.set(false));
-        if let Some(s) = file().parent() {
-            let _ = std::fs::create_dir_all(s);
-        }
-        let _ = std::fs::write(file(), v.to_string());
+        let _ = crate::common::write_atomic(&file(), &v.to_string());
         to_panel(&v);
         done(v);
     });
@@ -119,4 +139,44 @@ pub fn watch() {
 /// Opens the “System update” window (updater.rs), which installs everything and checks again at the end.
 pub fn install() {
     crate::updater::open();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dnf() {
+        let v = parse_dnf(include_str!("../tests/fixtures/dnf-check-update.txt"));
+        assert_eq!(v, vec![json!(["firefox", "146.0-1.fc44"]), json!(["kernel-core", "6.18.2-200.fc44"]), json!(["grub2-tools-efi", "1:2.12-30.fc44"])]);
+        assert!(parse_dnf("").is_empty(), "nothing to update");
+    }
+
+    #[test]
+    fn flatpak() {
+        let v = parse_flatpak(include_str!("../tests/fixtures/flatpak-update.txt"));
+        let names: Vec<&str> = v.iter().filter_map(|x| x[0].as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "freedesktop.Platform.GL.default",
+                "freedesktop.Platform.GL.default",
+                "freedesktop.Platform.Locale",
+                "freedesktop.Platform.VAAPI.Intel",
+                "freedesktop.Platform.codecs-extra",
+                "freedesktop.Platform",
+                "VLC",
+                "firefox (Locale)",
+            ]
+        );
+        assert_eq!(v[1][1], "25.08-extra");
+        assert!(parse_flatpak("Looking for updates…\nNothing to do.\n").is_empty());
+    }
+
+    #[test]
+    fn flatpak_names() {
+        assert_eq!(flatpak_name("org.gnome.Platform"), "gnome.Platform");
+        assert_eq!(flatpak_name("com.github.tchx84.Flatseal"), "Flatseal");
+        assert_eq!(flatpak_name("Locale"), "Locale");
+    }
 }

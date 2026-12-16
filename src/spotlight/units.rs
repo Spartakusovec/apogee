@@ -138,8 +138,7 @@ pub fn rates_stale() -> bool {
 pub fn download_rates() -> bool {
     let text = command("curl", &["-sfL", "--max-time", "8", "https://api.frankfurter.dev/v1/latest?base=EUR"]);
     if serde_json::from_str::<Value>(&text).ok().is_some_and(|v| v["rates"].is_object()) {
-        let _ = std::fs::create_dir_all(home().join(".cache/apogee"));
-        return std::fs::write(file_rates(), text).is_ok();
+        return crate::common::write_atomic(&file_rates(), &text).is_ok();
     }
     false
 }

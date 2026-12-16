@@ -120,7 +120,7 @@ fn show((output, input, apps): &(gtk::ListBox, gtk::ListBox, gtk::ListBox), d: &
         });
     }
 
-    // vstup: mikrofon
+    // input: microphone
     clear(input);
     if let Some(z) = d.sources.iter().find(|z| z["name"].as_str() == Some(d.default_input.as_str())) {
         let recording = crate::microphone::who_recording();
@@ -146,7 +146,7 @@ fn show((output, input, apps): &(gtk::ListBox, gtk::ListBox, gtk::ListBox), d: &
         add_row(input, "", "No microphone found", "", None);
     }
 
-    // aplikace
+    // apps
     clear(apps);
     if d.apps.is_empty() {
         add_row(apps, "", "No app is playing sound", "", None);

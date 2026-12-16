@@ -4,7 +4,6 @@
 //! after a click. Network details (IP, DNS, password…) and enterprise networks (eduroam) are in wifi_details.rs.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -13,6 +12,7 @@ use gtk::prelude::*;
 use super::ui::*;
 use super::wifi_details;
 use crate::common::{in_background, command, wifi_enabled};
+use crate::net::{self, Network};
 
 /// how many available networks to show before the list collapses
 const SHOW: usize = 8;
@@ -22,18 +22,10 @@ thread_local! {
     static EXPANDED: Cell<bool> = const { Cell::new(false) };
 }
 
-#[derive(Clone, Default)]
-struct Network {
-    signal: i64,
-    connected: bool,
-    lock: bool,
-    /// WPA2/3-Enterprise (eduroam, company networks): a username and password instead of one password
-    enterprise: bool,
-}
-
 #[derive(Default)]
 struct State {
-    site: Vec<(String, Network)>,
+    /// networks in range, the connected one first
+    site: Vec<Network>,
     /// saved Wi-Fi connections (name = SSID)
     saved: Vec<String>,
     /// connected network: (connection name, device)
@@ -42,35 +34,10 @@ struct State {
     automatic: bool,
 }
 
-fn load(again: bool) -> State {
-    if again {
-        // during a scan nmcli returns only some networks: start the scan, wait, then read
-        command("nmcli", &["dev", "wifi", "rescan"]);
-        std::thread::sleep(Duration::from_secs(3));
-    }
-    let mut site: BTreeMap<String, Network> = BTreeMap::new();
-    for r in command("nmcli", &["-t", "-e", "no", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "dev", "wifi", "list", "--rescan", "no"]).lines() {
-        let c: Vec<&str> = r.splitn(4, ':').collect();
-        if c.len() == 4 && !c[3].is_empty() {
-            let s = site.entry(c[3].to_string()).or_default();
-            s.signal = s.signal.max(c[1].parse().unwrap_or(0));
-            s.connected |= c[0] == "*";
-            s.lock |= !c[2].is_empty() && c[2] != "--";
-            s.enterprise |= c[2].contains("802.1X");
-        }
-    }
-    let mut site: Vec<(String, Network)> = site.into_iter().collect();
-    site.sort_by_key(|(_, s)| (!s.connected, -s.signal));
-    let saved = command("nmcli", &["-t", "-e", "no", "-f", "NAME,TYPE", "connection", "show"])
-        .lines()
-        .filter_map(|r| r.strip_suffix(":802-11-wireless").map(String::from))
-        .collect();
-    let connected = command("nmcli", &["-t", "-e", "no", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev"])
-        .lines()
-        .find_map(|r| {
-            let c: Vec<&str> = r.splitn(4, ':').collect();
-            (c.len() == 4 && c[1] == "wifi" && c[2] == "connected").then(|| (c[3].to_string(), c[0].to_string()))
-        });
+fn load(rescan: bool) -> State {
+    let site = net::networks(rescan);
+    let saved = net::saved_wifi();
+    let connected = net::devices().into_iter().find(|d| d.kind == "wifi" && d.state == "connected").map(|d| (d.connection, d.name));
     let (ip, automatic) = match &connected {
         Some((connection, device)) => (
             command("nmcli", &["-g", "IP4.ADDRESS", "dev", "show", device]).lines().next().unwrap_or("").split('/').next().unwrap_or("").to_string(),
@@ -82,17 +49,8 @@ fn load(again: bool) -> State {
 }
 
 /// nmcli in the background; when done, a toast at the bottom of the window and a page rebuild.
-pub fn nmcli(args: Vec<String>, done: &'static str, error: &'static str) {
-    in_background(
-        move || {
-            let a: Vec<&str> = args.iter().map(String::as_str).collect();
-            crate::common::cmd("nmcli").args(&a).output().map(|v| v.status.success()).unwrap_or(false)
-        },
-        move |ok| {
-            super::notify(if ok { done } else { error });
-            super::refresh("wifi");
-        },
-    );
+fn nmcli(args: Vec<String>, done: &'static str, error: &'static str) {
+    super::run("wifi", "nmcli", args, done, error, true);
 }
 
 fn icon_signal(signal: i64) -> &'static str {
@@ -153,7 +111,7 @@ fn show(cards: &Rc<(gtk::ListBox, gtk::ListBox, gtk::ListBox)>, state: &State) {
     clear(connected);
     match &state.connected {
         Some((connection, _)) => {
-            let signal = state.site.iter().find(|(n, s)| s.connected || n == connection).map(|(_, s)| s.signal).unwrap_or(0);
+            let signal = state.site.iter().find(|n| n.connected || &n.ssid == connection).map(|n| n.signal).unwrap_or(0);
             let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             let sp = connection.clone();
             buttons.append(&button("Disconnect", false, move || {
@@ -178,13 +136,14 @@ fn show(cards: &Rc<(gtk::ListBox, gtk::ListBox, gtk::ListBox)>, state: &State) {
     }
 
     clear(available);
-    let visible: Vec<&(String, Network)> = state.site.iter().filter(|(_, s)| !s.connected).collect();
+    let visible: Vec<&Network> = state.site.iter().filter(|n| !n.connected).collect();
     if visible.is_empty() {
         add_row(available, "", "No other networks found", "", None);
     }
     let expanded = EXPANDED.with(|r| r.get());
     let mut hidden = Vec::new();
-    for (i, (ssid, network)) in visible.iter().map(|x| (&x.0, &x.1)).enumerate() {
+    for (i, network) in visible.iter().enumerate() {
+        let ssid = &network.ssid;
         let saved = state.saved.contains(ssid);
         let description = match (network.lock, saved, network.enterprise) {
             (_, true, _) => "Saved",
@@ -242,7 +201,7 @@ fn show(cards: &Rc<(gtk::ListBox, gtk::ListBox, gtk::ListBox)>, state: &State) {
     }
     for name in ul {
         let n = name.clone();
-        let in_range = state.site.iter().any(|(s, _)| s == name);
+        let in_range = state.site.iter().any(|n| &n.ssid == name);
         action_row(saved, "\u{f1eb}", name, if in_range { "In range" } else { "Not in range" }, "\u{f054}", move || wifi_details::details(&n));
     }
 }

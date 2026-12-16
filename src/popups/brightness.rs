@@ -31,19 +31,15 @@ pub fn save(key: &str, value: &str) {
         .map(String::from)
         .collect();
     rows.push(format!("{key}={value}"));
-    let _ = std::fs::write(file(), rows.join("\n") + "\n");
+    let _ = write_atomic(&file(), &(rows.join("\n") + "\n"));
     background(&scripts().join("night-light.sh").to_string_lossy(), &[]);
 }
 
 pub fn fill(o: &Rc<Popup>) {
-    let brightness: f64 = command("brightnessctl", &["-m"])
-        .split(',')
-        .nth(3)
-        .and_then(|s| s.trim_end_matches('%').parse().ok())
-        .unwrap_or(50.0);
+    let brightness = brightness_percent().unwrap_or(50.0);
     o.panel.append(&title("Display", ""));
     let (row_brightness, _) = slider(&icon("\u{f185}", "icon"), brightness, 1.0, 100.0, percent, |v| {
-        background("brightnessctl", &["-q", "set", &format!("{}%", v.round())]);
+        crate::osd::set_brightness(v);
     });
     o.panel.append(&row_brightness);
     o.panel.append(&separator());

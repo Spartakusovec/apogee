@@ -32,7 +32,7 @@ fn duration(s: i64) -> String {
 pub fn create() -> gtk::Widget {
     let s = page("Power & Battery");
 
-    // baterie
+    // battery
     let card = group(&s, "Battery", "");
     if let Some(b) = battery() {
         let state = match b.state {
@@ -156,7 +156,7 @@ fn save_idle(lock: Option<u32>, power: Option<u32>) {
     let (z, v) = idle();
     let (z, v) = (lock.unwrap_or(z), power.unwrap_or(v));
     let text = format!("# Idle times in seconds (0 = never), changed by the Settings app; see scripts/idle.sh\nlock={z}\nscreen_off={v}\n");
-    if std::fs::write(file_idle(), text).is_ok() {
+    if crate::common::write_atomic(&file_idle(), &text).is_ok() {
         // swayidle again with the new times (in the Sway session, not as a child of the daemon)
         crate::sway::command(&format!("exec {}", scripts().join("idle.sh").to_string_lossy()));
         super::notify("Saved");

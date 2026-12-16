@@ -37,16 +37,43 @@ pub fn settings(key: &str) -> serde_json::Value {
 
 pub fn save_settings(key: &str, value: serde_json::Value) {
     let file = file_settings();
-    let mut all_settings = std::fs::read_to_string(&file)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .filter(|v| v.is_object())
-        .unwrap_or_else(|| serde_json::json!({}));
-    all_settings[key] = value;
-    if let Some(folder) = file.parent() {
-        let _ = std::fs::create_dir_all(folder);
+    let old = std::fs::read_to_string(&file).ok();
+    let (new, broken) = settings_with(old.as_deref(), key, value);
+    if broken {
+        // a file that isn't valid JSON (edited by hand?) is kept aside, not silently replaced
+        let _ = std::fs::copy(&file, file.with_extension("json.broken"));
+        eprintln!("apogee: {} was not valid JSON, kept as settings.json.broken", file.display());
     }
-    let _ = std::fs::write(file, serde_json::to_string_pretty(&all_settings).unwrap_or_default());
+    if let Err(e) = write_atomic(&file, &new) {
+        eprintln!("apogee: can't save {}: {e}", file.display());
+    }
+}
+
+/// settings.json text with `key` set to `value`; true when the old text existed but wasn't a JSON object.
+fn settings_with(old: Option<&str>, key: &str, value: serde_json::Value) -> (String, bool) {
+    let parsed = old.map(|t| serde_json::from_str::<serde_json::Value>(t).ok().filter(|v| v.is_object()));
+    let broken = matches!(parsed, Some(None)) && old.is_some_and(|t| !t.trim().is_empty());
+    let mut all = parsed.flatten().unwrap_or_else(|| serde_json::json!({}));
+    all[key] = value;
+    (serde_json::to_string_pretty(&all).unwrap_or_default(), broken)
+}
+
+/// Writes a file safely: first next to it under a temporary name, then renamed over the old one, so a
+/// crash or a full disk in the middle never leaves a half-written file (the old one stays whole).
+/// A symlink (e.g. into a dotfiles repo) stays a symlink: its target is written.
+pub fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    let tmp = path.with_file_name(name);
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(contents.as_bytes())?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, &path)
 }
 
 /// A command whose output Apogee reads: always in English (nmcli, pactl, localectl… translate
@@ -678,8 +705,67 @@ pub fn backlight() -> Option<String> {
     v.into_iter().next().map(|(_, j)| j)
 }
 
+/// Screen brightness in % (rounded), if the screen has a backlight.
+pub fn brightness_percent() -> Option<f64> {
+    match (read_backlight("brightness")?, read_backlight("max_brightness")?) {
+        (now, max) if max > 0.0 => Some((now / max * 100.0).round()),
+        _ => None,
+    }
+}
+
 /// A value from the backlight files (brightness, max_brightness).
 pub fn read_backlight(file: &str) -> Option<f64> {
     let z = backlight()?;
     std::fs::read_to_string(format!("/sys/class/backlight/{z}/{file}")).ok()?.trim().parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("apogee-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn settings_keep_other_keys() {
+        let (t, broken) = settings_with(Some(r#"{"dock": {"pinned": ["firefox"]}, "format": 2}"#), "dnd", serde_json::json!(true));
+        let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+        assert_eq!(v["dock"]["pinned"][0], "firefox");
+        assert_eq!(v["dnd"], true);
+        assert!(!broken);
+    }
+
+    #[test]
+    fn settings_from_nothing_and_from_a_broken_file() {
+        let (t, broken) = settings_with(None, "dnd", serde_json::json!(false));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&t).unwrap()["dnd"], false);
+        assert!(!broken, "no file yet is not broken");
+        // cut off in the middle (the old non-atomic write after a crash) or a typo
+        let (_, broken) = settings_with(Some(r#"{"dock": {"pinned": ["fire"#), "dnd", serde_json::json!(true));
+        assert!(broken);
+        assert!(!settings_with(Some(""), "dnd", serde_json::json!(true)).1, "an empty file is just empty");
+    }
+
+    #[test]
+    fn atomic_write_replaces_and_keeps_symlinks() {
+        let d = temp("atomic");
+        let f = d.join("settings.json");
+        write_atomic(&f, "one").unwrap();
+        write_atomic(&f, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "two");
+        assert!(!d.join("settings.json.tmp").exists());
+        // a symlink stays a symlink, the target gets the text
+        let link = d.join("link.json");
+        std::os::unix::fs::symlink(&f, &link).unwrap();
+        write_atomic(&link, "three").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "three");
+        // a new file in a folder that doesn't exist yet
+        write_atomic(&d.join("new/dir/file.conf"), "x").unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

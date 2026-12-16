@@ -392,3 +392,17 @@ fn notify(outcome: Outcome, restart: bool) {
     };
     background("notify-send", &["-i", "system-software-update", title, body]);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::fraction;
+
+    #[test]
+    fn progress_from_dnf_lines() {
+        assert_eq!(fraction("[ 5/12] firefox-146.0-1.fc44.x86_64     100% |  12.0 MiB/s"), Some((5, 12)));
+        assert_eq!(fraction("[12/12] Upgrading kernel-core"), Some((12, 12)));
+        assert_eq!(fraction("Updating 2/3… org.videolan.VLC"), None, "only at the start of a line");
+        assert_eq!(fraction("3/2 something"), None, "not past the total");
+        assert_eq!(fraction("Complete!"), None);
+    }
+}

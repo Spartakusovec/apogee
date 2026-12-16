@@ -39,7 +39,7 @@ fn apply(path: PathBuf, done: &'static str) {
 pub fn create() -> gtk::Widget {
     let s = page("Appearance");
 
-    // tapety
+    // wallpapers
     let wrapper = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let n = gtk::Label::new(Some("Wallpaper"));
     n.add_css_class("title-groups");
@@ -129,7 +129,7 @@ pub fn create() -> gtk::Widget {
         },
     );
 
-    // aplikace
+    // apps
     let card = group(&s, "Look", "Colors always come from the wallpaper, in a dark or a light version. Apps like Files and Firefox use the wallpaper's accent color too.");
     let dark = gsettings(INTERFACE, "color-scheme") == "prefer-dark";
     let style = gtk::DropDown::from_strings(&["Dark", "Light"]);
@@ -171,7 +171,7 @@ pub fn create() -> gtk::Widget {
     });
     add_row(&card, "\u{f2d0}", "Window buttons", "In apps that draw their own title bar (Files, Settings…)", Some(tl.upcast_ref()));
 
-    // kurzor
+    // pointer
     let card = group(&s, "Pointer", "");
     let cursors = [("Normal", 24), ("Large", 32), ("Larger", 40), ("Largest", 48)];
     let now: i64 = gsettings(INTERFACE, "cursor-size").parse().unwrap_or(24);

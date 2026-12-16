@@ -18,11 +18,7 @@ use crate::common::{in_background, command};
 const SCALES: [f64; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 0.0];
 
 fn brightness() -> f64 {
-    let read = crate::common::read_backlight;
-    match (read("brightness"), read("max_brightness")) {
-        (Some(j), Some(m)) if m > 0.0 => (j / m * 100.0).round(),
-        _ => 50.0,
-    }
+    crate::common::brightness_percent().unwrap_or(50.0)
 }
 
 /// A slider that applies with a delay (so it doesn't send a hundred changes per second).
@@ -76,7 +72,7 @@ pub fn create() -> gtk::Widget {
         add_row(&card, "\u{f2c9}", "Warmth", "", Some(t.upcast_ref()));
     }
 
-    // obrazovky
+    // screens
     let wrapper = gtk::Box::new(gtk::Orientation::Vertical, 22);
     s.append(&wrapper);
     let o2 = wrapper.clone();
@@ -113,7 +109,7 @@ fn screen(page: &gtk::Box, v: &Value, several: bool) {
     if several {
         let j = name.clone();
         switch_row(&card, "Use this display", "", enabled, move |z| {
-            sway_conf::set(&format!("output {j}"), if z { "enable" } else { "disable" });
+            sway_conf::set_choice(&format!("output {j}"), if z { "enable" } else { "disable" }, &["enable", "disable"]);
             glib::timeout_add_local_once(Duration::from_millis(800), || super::refresh("display"));
         });
         if !builtin && enabled {

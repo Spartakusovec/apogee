@@ -8,14 +8,50 @@ use serde_json::Value;
 use super::ui::*;
 use crate::common::{in_background, command};
 
+/// Where the root script (sway-patch/system/) keeps the patch, itself and what it last built.
+const PATCH: &str = "/usr/local/share/sway-patch/sway-window-actions.patch";
+const PATCH_SCRIPT: &str = "/usr/local/libexec/sway-patch";
+const PATCH_STATE: &str = "/var/lib/sway-patch/state";
+
 fn when(time: u64) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    ago(time, now)
+}
+
+/// “5 minutes ago”; time 0 = never checked.
+fn ago(time: u64, now: u64) -> String {
+    if time == 0 {
+        return "never".into();
+    }
     match now.saturating_sub(time) {
-        0 => "never".into(),
         s if s < 120 => "just now".into(),
         s if s < 7200 => format!("{} minutes ago", s / 60),
         s if s < 172800 => format!("{} hours ago", s / 3600),
         s => format!("{} days ago", s / 86400),
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum PatchStatus {
+    /// the patch's root script isn't installed (plain Fedora Sway)
+    NotInstalled,
+    NotBuilt,
+    /// Fedora updated Sway or the patch changed since the last build
+    Outdated,
+    Current,
+}
+
+/// `state`: the root script's record of its last build, “<sway version> <patch fingerprint>”;
+/// `installed`: the Sway version now (rpm); `fingerprint`: the first 16 hex digits of the patch's sha256.
+fn patch_status(script_installed: bool, state: &str, installed: &str, fingerprint: &str) -> PatchStatus {
+    if !script_installed {
+        return PatchStatus::NotInstalled;
+    }
+    let mut parts = state.split_whitespace();
+    match (parts.next(), parts.next()) {
+        (None, _) => PatchStatus::NotBuilt,
+        (Some(version), Some(built)) if version == installed && built == fingerprint => PatchStatus::Current,
+        _ => PatchStatus::Outdated,
     }
 }
 
@@ -45,37 +81,34 @@ pub fn create() -> gtk::Widget {
         add_row(&card, "\u{f120}", "Install updates", "Opens a window that shows the progress and asks for your password", Some(button("Install", true, crate::updates::install).upcast_ref()));
     }
 
-    // sway-krizek
+    // the patched Sway
     let card = group(&s, "Sway with title bar buttons", "Rebuilt by itself after every Sway update from Fedora.");
-    // the new location (sway-patch); until install.sh has run, the old one (sway-krizek)
-    let state = std::fs::read_to_string("/var/lib/sway-patch/state").or_else(|_| std::fs::read_to_string("/var/lib/sway-krizek/state")).unwrap_or_default();
-    let mut parts = state.split_whitespace();
-    let (version, fingerprint) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
-    let patch = ["/usr/local/share/sway-patch/sway-buttons.patch", "/usr/local/share/sway-krizek/sway-krizek.patch"]
-        .iter()
-        .find(|p| std::path::Path::new(p).exists())
-        .map(|p| command("sha256sum", &[p]).chars().take(16).collect::<String>())
-        .unwrap_or_default();
     let installed = command("rpm", &["-q", "--qf", "%{VERSION}-%{RELEASE}", "sway"]);
-    let current = !version.is_empty() && version == installed && fingerprint == patch;
-    let description = if current {
-        format!("Sway {installed} has the latest buttons patch")
-    } else if version.is_empty() {
-        "Not built yet".to_string()
-    } else {
-        format!("Sway {installed} needs to be rebuilt with the latest patch")
-    };
-    let build = button("Rebuild", !current, || {
-        super::notify("Building Sway – takes a few minutes, a notification says when it's done");
-        in_background(
-            || std::process::Command::new("pkexec").arg(if std::path::Path::new("/usr/local/libexec/sway-patch").exists() { "/usr/local/libexec/sway-patch" } else { "/usr/local/libexec/sway-krizek" }).output().map(|v| v.status.success()).unwrap_or(false),
-            |ok| {
-                super::notify(if ok { "Sway rebuilt – log out and back in to use it" } else { "Rebuild failed or was cancelled" });
-                super::refresh("updates");
-            },
-        );
-    });
-    add_row(&card, if current { "\u{f00c}" } else { "\u{f071}" }, if current { "Up to date" } else { "Rebuild needed" }, &description, Some(build.upcast_ref()));
+    let fingerprint = if std::path::Path::new(PATCH).exists() { command("sha256sum", &[PATCH]).chars().take(16).collect() } else { String::new() };
+    match patch_status(std::path::Path::new(PATCH_SCRIPT).exists(), &std::fs::read_to_string(PATCH_STATE).unwrap_or_default(), &installed, &fingerprint) {
+        PatchStatus::NotInstalled => {
+            add_row(&card, "", "Not installed", "Optional: the title bar buttons patch, see sway-patch/ in the Apogee repository", None);
+        }
+        status => {
+            let current = status == PatchStatus::Current;
+            let description = match status {
+                PatchStatus::Current => format!("Sway {installed} has the latest buttons patch"),
+                PatchStatus::NotBuilt => "Not built yet".to_string(),
+                _ => format!("Sway {installed} needs to be rebuilt with the latest patch"),
+            };
+            let build = button("Rebuild", !current, || {
+                super::notify("Building Sway – takes a few minutes, a notification says when it's done");
+                in_background(
+                    || std::process::Command::new("pkexec").arg(PATCH_SCRIPT).output().map(|v| v.status.success()).unwrap_or(false),
+                    |ok| {
+                        super::notify(if ok { "Sway rebuilt – log out and back in to use it" } else { "Rebuild failed or was cancelled" });
+                        super::refresh("updates");
+                    },
+                );
+            });
+            add_row(&card, if current { "\u{f00c}" } else { "\u{f071}" }, if current { "Up to date" } else { "Rebuild needed" }, &description, Some(build.upcast_ref()));
+        }
+    }
 
     // firmware
     let card = group(&s, "Firmware", "Updates for the BIOS, disk and other parts, from the Linux Vendor Firmware Service. Needs the charger plugged in.");
@@ -125,4 +158,27 @@ pub fn create() -> gtk::Widget {
         },
     );
     s.upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patched_sway_status() {
+        let state = "1.11-3.7.fc44 99c2c709af091128\n";
+        assert_eq!(patch_status(true, state, "1.11-3.7.fc44", "99c2c709af091128"), PatchStatus::Current);
+        assert_eq!(patch_status(true, state, "1.11-4.fc44", "99c2c709af091128"), PatchStatus::Outdated, "Fedora updated Sway");
+        assert_eq!(patch_status(true, state, "1.11-3.7.fc44", "0123456789abcdef"), PatchStatus::Outdated, "the patch changed");
+        assert_eq!(patch_status(true, "", "1.11-3.7.fc44", "99c2c709af091128"), PatchStatus::NotBuilt);
+        assert_eq!(patch_status(false, "", "1.11-3.fc44", ""), PatchStatus::NotInstalled);
+    }
+
+    #[test]
+    fn last_checked() {
+        assert_eq!(ago(0, 1_800_000_000), "never");
+        assert_eq!(ago(1_800_000_000, 1_800_000_000), "just now");
+        assert_eq!(ago(1_800_000_000 - 600, 1_800_000_000), "10 minutes ago");
+        assert_eq!(ago(1_800_000_000 - 3 * 86400, 1_800_000_000), "3 days ago");
+    }
 }

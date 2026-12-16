@@ -1,0 +1,7 @@
+ :100:WPA1 WPA2:Neighbour 5G
+*:73:WPA2 WPA3:Home
+ :41:WPA2 WPA3:Home
+ :39:--:Cafe: free
+ :35:WPA2 802.1X:eduroam
+ :29:WPA2:
+ :20:WPA2:Printer

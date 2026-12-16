@@ -79,9 +79,6 @@ has_window() { swaymsg -t get_tree | grep -q "\"app_id\": \"$1\""; }
 if [ -S "$RT/apogee.sock" ]; then echo "  ok    daemon started"; else echo "  FAIL daemon did not start"; exit 1; fi
 sleep 4
 shot panel "0,0 1920x50"
-python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('format')==2 and not set(d)&{'dok','hodiny','poloha','panel_skryte','rozlozeni'} else 1)" "$H/.config/apogee/settings.json" \
-    && echo "  ok    settings.json in the current format" || echo "  FAIL settings.json was not migrated"
-cp "$H/.config/apogee/settings.json" "$OUT/settings-after-migration.json" 2>/dev/null
 
 echo "== Settings pages"
 for s in wifi network bluetooth sound display keyboard power appearance panel windows notifications shortcuts apps time users storage updates about; do
@@ -202,8 +199,7 @@ for c in "maximize toggle" "snap left" "minimize"; do
 done
 kill "$HPID" 2>/dev/null; kill "$SWAYPID" 2>/dev/null; wait 2>/dev/null
 INSIDE
-# MERIT= is the older name of MEASURE_RUNS
-export T RT H OUT DAEMON SWAY PATCHED SRC MEASURE_RUNS=${MEASURE_RUNS:-${MERIT:-}}
+export T RT H OUT DAEMON SWAY PATCHED SRC MEASURE_RUNS=${MEASURE_RUNS:-}
 # services the bus starts by itself (portals, gvfs, dconf) also get only the test folders
 env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK -u I3SOCK XDG_RUNTIME_DIR="$RT" HOME="$H" GTK_A11Y=none \
     dbus-run-session -- bash "$T/inside.sh" 2>/dev/null | tee "$T/result.txt"

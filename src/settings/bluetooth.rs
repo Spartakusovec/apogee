@@ -6,52 +6,8 @@ use std::rc::Rc;
 use gtk::prelude::*;
 
 use super::ui::*;
+use crate::bluetooth::{info, list, paired};
 use crate::common::{bluetooth_enabled, in_background, command};
-
-#[derive(Clone)]
-struct Device {
-    mac: String,
-    name: String,
-    connected: bool,
-    battery: String,
-    icon: &'static str,
-    kind: &'static str,
-}
-
-fn info(mac: &str, name: &str) -> Device {
-    let info = command("bluetoothctl", &["info", mac]);
-    let value = |key: &str| info.lines().find_map(|r| r.trim().strip_prefix(key).map(|v| v.trim().to_string()));
-    // "Battery Percentage: 0x50 (80)" → 80
-    let battery = value("Battery Percentage:").and_then(|v| v.split('(').nth(1).map(|x| x.trim_end_matches(')').to_string())).unwrap_or_default();
-    let (icon, kind) = match value("Icon:").as_deref() {
-        Some("audio-headset") | Some("audio-headphones") => ("\u{f025}", "Headphones"),
-        Some("audio-card") => ("\u{f028}", "Speaker"),
-        Some("input-keyboard") => ("\u{f11c}", "Keyboard"),
-        Some("input-mouse") => ("\u{f8cc}", "Mouse"),
-        Some("input-gaming") => ("\u{f11b}", "Game controller"),
-        Some("phone") => ("\u{f3cd}", "Phone"),
-        Some("computer") => ("\u{f109}", "Computer"),
-        _ => ("\u{f293}", "Device"),
-    };
-    Device { mac: mac.into(), name: name.into(), connected: info.contains("Connected: yes"), battery, icon, kind }
-}
-
-/// A device from the bluetoothctl list ("Device AA:BB:… Name").
-fn list(args: &[&str]) -> Vec<(String, String)> {
-    command("bluetoothctl", args)
-        .lines()
-        .filter_map(|r| {
-            let c: Vec<&str> = r.splitn(3, ' ').collect();
-            (c.len() == 3 && c[0] == "Device").then(|| (c[1].to_string(), c[2].to_string()))
-        })
-        .collect()
-}
-
-fn paired() -> Vec<Device> {
-    let mut v: Vec<Device> = list(&["devices", "Paired"]).iter().map(|(m, j)| info(m, j)).collect();
-    v.sort_by_key(|z| (!z.connected, z.name.to_lowercase()));
-    v
-}
 
 /// bluetoothctl in the background, success judged by its output; then a toast and a page rebuild.
 fn bt(args: Vec<String>, done: String, error: String) {

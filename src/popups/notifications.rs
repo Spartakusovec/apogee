@@ -133,7 +133,7 @@ pub fn fill(o: &Rc<Popup>) {
     }));
     o.panel.append(&separator());
 
-    // historie
+    // history
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     let n = label("Notifications", &["title"]);
     n.set_hexpand(true);

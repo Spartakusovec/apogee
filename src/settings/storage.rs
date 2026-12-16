@@ -70,13 +70,7 @@ fn load() -> Data {
 /// Clean-up in the background, then a toast and a page rebuild.
 fn cleanup(program: &'static str, args: &'static [&'static str], done: &'static str) {
     super::notify("Cleaning up…");
-    in_background(
-        move || std::process::Command::new(program).args(args).output().map(|v| v.status.success()).unwrap_or(false),
-        move |ok| {
-            super::notify(if ok { done } else { "Not cleaned" });
-            super::refresh("storage");
-        },
-    );
+    super::run("storage", program, args.iter().map(|a| a.to_string()).collect(), done, "Not cleaned", false);
 }
 
 pub fn create() -> gtk::Widget {

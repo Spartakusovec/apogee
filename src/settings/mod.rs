@@ -269,6 +269,29 @@ pub fn notify(text: &str) {
 }
 
 /// Rebuilds the active page (after a change that takes effect a bit later).
+/// Runs a command in the background (nmcli, timedatectl, gio…), then a toast and a rebuild of `page`.
+/// The toast says `done`, or `failed`; with `with_reason` also the first line of the command's error
+/// (nmcli says why, e.g. “Secrets were required, but not provided”).
+pub fn run(page: &'static str, program: &'static str, args: Vec<String>, done: &'static str, failed: &'static str, with_reason: bool) {
+    crate::common::in_background(
+        move || {
+            crate::common::cmd(program)
+                .args(&args)
+                .output()
+                .map(|v| (v.status.success(), String::from_utf8_lossy(&v.stderr).lines().next().unwrap_or("").trim_start_matches("Error: ").to_string()))
+                .unwrap_or_else(|e| (false, e.to_string()))
+        },
+        move |(ok, reason)| {
+            notify(&match (ok, with_reason && !reason.is_empty()) {
+                (true, _) => done.to_string(),
+                (false, true) => format!("{failed}: {reason}"),
+                (false, false) => failed.to_string(),
+            });
+            refresh(page);
+        },
+    );
+}
+
 pub fn refresh(page: &str) {
     if let Some(n) = SETTINGS.with(|n| n.borrow().clone()) {
         if *n.active.borrow() == page {

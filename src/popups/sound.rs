@@ -83,7 +83,7 @@ pub fn fill(o: &Rc<Popup>) {
     });
     o.panel.append(&row_volume);
 
-    // mikrofon
+    // microphone
     let (microphone, mic_muted) = volume_of(&sources, info["default_source_name"].as_str().unwrap_or(""));
     let mic = button_mute("@DEFAULT_AUDIO_SOURCE@", mic_muted, MICROPHONE, MICROPHONE_OFF);
     let (row_mic, _) = slider(&mic, microphone, 0.0, 100.0, percent, |v| {

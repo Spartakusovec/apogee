@@ -2,9 +2,10 @@
 //! for Sway. It gets commands from the `apogee` client (client.rs)
 //! over $XDG_RUNTIME_DIR/apogee.sock.
 
-mod migrate;
 mod updates;
 mod updater;
+mod net;
+mod bluetooth;
 mod apps;
 mod dock;
 mod network_secrets;
@@ -63,8 +64,6 @@ fn daemon() {
     if unsafe { libc::flock(lock.as_raw_fd(), mode) } != 0 {
         return;
     }
-    // files from older versions had Czech keys
-    migrate::run();
     let _ = std::fs::remove_file(socket());
     let listener = match UnixListener::bind(socket()) {
         Ok(p) => p,

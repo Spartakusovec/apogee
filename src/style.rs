@@ -130,7 +130,7 @@ window.apogee {{ background: transparent; }}
 #panel list.clipboard row:hover {{ background: alpha({surface}, 0.6); }}
 #panel list.clipboard row:selected {{ background: {surface}; }}
 
-/* dok */
+/* dock */
 #dock {{ background: alpha({base}, 0.88); border: 1px solid alpha({surface}, 0.9); border-radius: 20px;
         padding: 5px 8px 3px 8px; }}
 #dock button.dock-item {{ background: none; border: none; box-shadow: none; outline: none;

@@ -93,7 +93,7 @@ fn download() -> Option<Value> {
         let text = command("curl", &["-sf", "--max-time", "10", &url]);
         if let Ok(data) = serde_json::from_str::<Value>(&text) {
             if data["current"].is_object() {
-                let _ = std::fs::write(data_file(), &text);
+                let _ = crate::common::write_atomic(&data_file(), &text);
                 return Some(data);
             }
         }

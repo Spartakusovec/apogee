@@ -79,7 +79,7 @@ fn show_details(s: &gtk::Box, connection: &str, n: &HashMap<String, String>, a: 
     let value = |k: &str| n.get(k).cloned().unwrap_or_default();
     let connected = a.get("GENERAL.STATE").is_some_and(|v| v == "activated");
 
-    // stav
+    // state
     let card = group(s, "", "");
     if connected {
         let ip = a.get("IP4.ADDRESS[1]").cloned().unwrap_or_default();
@@ -219,7 +219,7 @@ fn show_details(s: &gtk::Box, connection: &str, n: &HashMap<String, String>, a: 
     save.set_halign(gtk::Align::End);
     s.append(&save);
 
-    // zapomenout
+    // forget
     let card = group(s, "", "");
     let sp = connection.to_string();
     let forget = button("Forget", false, move || {
@@ -331,7 +331,7 @@ pub fn enterprise(ssid: &str) {
             t("802-1x.phase2-auth"), t(["mschapv2", "pap", "gtc"][inner.selected() as usize]),
             t("802-1x.identity"), j, t("802-1x.password"), h,
         ];
-        let device = command("nmcli", &["-t", "-f", "DEVICE,TYPE", "dev"]).lines().find_map(|r| r.strip_suffix(":wifi").map(String::from));
+        let device = crate::net::devices().into_iter().find(|d| d.kind == "wifi").map(|d| d.name);
         if let Some(z) = device {
             a.extend([t("ifname"), z]);
         }
@@ -353,7 +353,7 @@ pub fn enterprise(ssid: &str) {
         }
         // replace an old connection with the same name (otherwise nmcli would make a second one with that name)
         let mut commands = Vec::new();
-        let exists = command("nmcli", &["-t", "-e", "no", "-f", "NAME", "connection", "show"]).lines().any(|r| r == n);
+        let exists = crate::net::connections().iter().any(|(name, _)| *name == n);
         if exists {
             commands.push(vec![t("connection"), t("delete"), t("id"), n.clone()]);
         }

@@ -11,7 +11,6 @@ desktop that feels like GNOME or macOS, while Sway stays a normal, tiling-capabl
 
 > **Status:** personal project, built and used daily on one laptop (Lenovo Legion Y520, Fedora 44,
 > Sway 1.11). It works well there; elsewhere see [Requirements and limits](#requirements-and-limits).
-> Settings files from older versions with Czech keys are migrated automatically on start.
 
 ## What it does
 
@@ -100,6 +99,7 @@ The full list is at the top of [`src/client.rs`](src/client.rs).
 ## Testing
 
 ```bash
+cargo test                        # unit tests (fast, no Sway needed)
 bash tests/smoke.sh               # build, then test
 bash tests/smoke.sh --no-build    # test the existing build
 SWAY=/path/to/sway bash tests/smoke.sh   # against another Sway (e.g. one without the patch)
@@ -111,6 +111,12 @@ bus and a copy of the config, all in a temporary `XDG_RUNTIME_DIR` and `HOME`. Y
 is never touched. It opens every Settings page and popup and clicks the bar with a virtual
 pointer. It answers a Wi-Fi password request with a virtual keyboard and checks the reply and
 the dialog position. At the end it checks for crashes. Screenshots land in `tests/out/`.
+
+The unit tests cover what Apogee reads from other programs (`nmcli`, `bluetoothctl`, `dnf`,
+`flatpak`, `wpctl`, `localectl`, `df`), checked against real output saved in `tests/fixtures/`
+(network and device names anonymised), and the code that rewrites config files
+(`settings.json`, the Sway `settings.conf`). When Fedora changes a program's output, add the new
+output as a fixture and the test shows what broke.
 
 ## Requirements and limits
 
@@ -160,11 +166,11 @@ and Spotlight, and Czech unit names in the converter, so Czech queries work too.
 | `src/network_secrets.rs` | NetworkManager secret agent (Wi-Fi password prompts) |
 | `src/switcher.rs`, `src/osd.rs` | Alt+Tab switcher, volume / brightness indicator |
 | `src/sway.rs`, `src/style.rs`, `src/common.rs` | Sway IPC, theme CSS, shared helpers |
-| `src/music.rs`, `src/recording.rs`, `src/updates.rs`, `src/pomodoro.rs` | MPRIS, screenshots and recording, update checks, Pomodoro |
-| `src/migrate.rs` | one-time migration of settings from older versions |
+| `src/net.rs`, `src/bluetooth.rs` | what Apogee reads from NetworkManager (nmcli) and bluetoothctl, shared by the popups and Settings |
+| `src/music.rs`, `src/recording.rs`, `src/updates.rs`, `src/updater.rs`, `src/pomodoro.rs` | MPRIS, screenshots and recording, update checks and the System update window, Pomodoro |
 | `extras/` | theme generator, `set-wallpaper` and Sway scripts |
 | `sway-patch/` | the Sway patch for title bar buttons, maximize, snapping and minimize, with Fedora automation |
-| `tests/` | smoke test and virtual input tools |
+| `tests/` | smoke test, virtual input tools and `fixtures/` (real command output for the unit tests) |
 | `docs/settings-design.md` | design notes for the Settings app |
 
 ## Licence

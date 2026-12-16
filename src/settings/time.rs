@@ -25,13 +25,7 @@ fn timedatectl() -> HashMap<String, String> {
 /// A system command in the background (polkit asks for the password), then a toast and a rebuild.
 fn start(program: &'static str, args: Vec<String>, done: &'static str) {
     super::notify("Waiting for your password…");
-    in_background(
-        move || std::process::Command::new(program).args(&args).output().map(|v| v.status.success()).unwrap_or(false),
-        move |ok| {
-            super::notify(if ok { done } else { "Not changed" });
-            super::refresh("time");
-        },
-    );
+    super::run("time", program, args, done, "Not changed", false);
 }
 
 pub fn create() -> gtk::Widget {
@@ -123,8 +117,7 @@ pub fn create() -> gtk::Widget {
 
     // formats
     let card = group(&s, "Formats", "Dates, numbers, money and units in apps. The menus stay in English. Applies after you log in again.");
-    let locale = command("localectl", &["status"]);
-    let now = locale.split_whitespace().find_map(|w| w.strip_prefix("LC_TIME=")).or_else(|| locale.split_whitespace().find_map(|w| w.strip_prefix("LANG="))).unwrap_or("en_US.UTF-8").to_string();
+    let now = format_locale(&command("localectl", &["status"]));
     let d = gtk::DropDown::from_strings(&FORMATS.iter().map(|f| f.0).collect::<Vec<_>>());
     d.set_selected(FORMATS.iter().position(|f| f.1.eq_ignore_ascii_case(&now) || f.1.replace("UTF-8", "utf8") == now).unwrap_or(1) as u32);
     d.connect_selected_notify(move |d| {
@@ -138,4 +131,21 @@ pub fn create() -> gtk::Widget {
         add_row(&card, "\u{f05a}", "Hardware clock keeps local time", "Usual when Windows is installed on the same computer", None);
     }
     s.upcast()
+}
+
+/// `localectl status` → the locale used for formats: LC_TIME if set, else LANG.
+fn format_locale(localectl: &str) -> String {
+    let find = |key: &str| localectl.split_whitespace().find_map(|w| w.strip_prefix(key));
+    find("LC_TIME=").or_else(|| find("LANG=")).unwrap_or("en_US.UTF-8").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn locale_for_formats() {
+        assert_eq!(super::format_locale(include_str!("../../tests/fixtures/localectl-status.txt")), "en_US.UTF-8");
+        let set = "System Locale: LANG=en_US.UTF-8\n                LC_TIME=cs_CZ.UTF-8\n                LC_NUMERIC=cs_CZ.UTF-8\n    VC Keymap: cz\n";
+        assert_eq!(super::format_locale(set), "cs_CZ.UTF-8", "LC_TIME wins over LANG");
+        assert_eq!(super::format_locale(""), "en_US.UTF-8");
+    }
 }

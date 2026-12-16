@@ -1,0 +1,14 @@
+Looking for updates…
+
+
+ 1.	   	org.freedesktop.Platform.GL.default	25.08	u	flathub	< 147.8 MB
+ 2.	   	org.freedesktop.Platform.GL.default	25.08-extra	u	flathub	< 147.9 MB
+ 3.	   	org.freedesktop.Platform.Locale	25.08	u	flathub	< 380.1 MB (partial)
+ 4.	   	org.freedesktop.Platform.VAAPI.Intel	25.08	u	flathub	< 14.3 MB
+ 5.	   	org.freedesktop.Platform.codecs-extra	25.08-extra	u	flathub	< 14.8 MB
+ 6.	   	org.freedesktop.Platform	25.08	u	flathub	< 260.3 MB
+
+ 7.	   	org.videolan.VLC	stable	u	flathub	< 30.1 MB
+ 8.	   	org.mozilla.firefox.Locale	stable	u	flathub	< 2.0 MB (partial)
+
+Proceed with these changes to the system installation? [Y/n]: n

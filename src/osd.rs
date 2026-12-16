@@ -92,11 +92,7 @@ pub fn volume(action: &str) {
     // if nothing happened with the volume for a while, it may have changed elsewhere: read it again
     let (mut volume, mut muted) = match VOLUME.with(|h| h.get()) {
         Some((h, z, when)) if when.elapsed() < Duration::from_secs(3) => (h, z),
-        _ => {
-            let v = command("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]);
-            let h = v.split_whitespace().nth(1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0) * 100.0;
-            (h.round(), v.contains("MUTED"))
-        }
+        _ => parse_wpctl(&command("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"])),
     };
     match action {
         "vol-up" => {
@@ -145,10 +141,9 @@ fn read(file: &str) -> f64 {
 
 /// Brightness: the brightness-up, brightness-down keys (5 % steps, at least 1 %, so the screen never goes black).
 pub fn brightness(action: &str) {
-    let max = read("max_brightness").max(1.0);
     let now = match BRIGHTNESS.with(|j| j.get()) {
         Some((j, when)) if when.elapsed() < Duration::from_secs(2) => j,
-        _ => (read("brightness") / max * 100.0).round(),
+        _ => crate::common::brightness_percent().unwrap_or(50.0),
     };
     let new = match action {
         "brightness-up" => (now + STEP).min(100.0),
@@ -180,4 +175,20 @@ pub fn set_brightness(new: f64) {
         );
     }
     crate::panel::publish("brightness", serde_json::json!({"text": format!("\u{f185}  {:.0} %", new.round())}));
+}
+
+/// `wpctl get-volume` → (volume in %, muted): “Volume: 0.43” or “Volume: 0.43 [MUTED]”.
+fn parse_wpctl(out: &str) -> (f64, bool) {
+    let volume = out.split_whitespace().nth(1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0) * 100.0;
+    (volume.round(), out.contains("[MUTED]"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn wpctl() {
+        assert_eq!(super::parse_wpctl(include_str!("../tests/fixtures/wpctl-get-volume.txt")), (43.0, false));
+        assert_eq!(super::parse_wpctl("Volume: 1.00 [MUTED]\n"), (100.0, true));
+        assert_eq!(super::parse_wpctl(""), (0.0, false), "no sound server");
+    }
 }

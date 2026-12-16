@@ -1,6 +1,5 @@
 //! Wi-Fi: on/off, list of networks (the 10 strongest), connecting – for a new network with the password right in the popup.
 
-use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -8,37 +7,13 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use crate::common::*;
+use crate::net::{self, Network};
 
-#[derive(Clone, Default)]
-struct Network {
-    signal: i64,
-    connected: bool,
-    lock: bool,
-}
+/// networks in range, saved Wi-Fi networks
+type Site = (Vec<Network>, Vec<String>);
 
-type Site = (BTreeMap<String, Network>, HashSet<String>);
-
-fn load(again: bool) -> Site {
-    if again {
-        // during a scan nmcli returns only some networks: start the scan, wait for it, then read
-        command("nmcli", &["dev", "wifi", "rescan"]);
-        std::thread::sleep(Duration::from_secs(3));
-    }
-    let mut site: BTreeMap<String, Network> = BTreeMap::new();
-    for row in command("nmcli", &["-t", "-e", "no", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "dev", "wifi", "list", "--rescan", "no"]).lines() {
-        let parts: Vec<&str> = row.splitn(4, ':').collect();
-        if parts.len() == 4 && !parts[3].is_empty() {
-            let s = site.entry(parts[3].to_string()).or_default();
-            s.signal = s.signal.max(parts[1].parse().unwrap_or(0));
-            s.connected |= parts[0] == "*";
-            s.lock |= !parts[2].is_empty() && parts[2] != "--";
-        }
-    }
-    let saved = command("nmcli", &["-t", "-e", "no", "-f", "NAME,TYPE", "connection", "show"])
-        .lines()
-        .filter_map(|r| r.strip_suffix(":802-11-wireless").map(String::from))
-        .collect();
-    (site, saved)
+fn load(rescan: bool) -> Site {
+    (net::networks(rescan), net::saved_wifi())
 }
 
 struct Wifi {
@@ -99,9 +74,8 @@ impl Wifi {
         while let Some(d) = self.list.first_child() {
             self.list.remove(&d);
         }
-        let mut sorted: Vec<(String, Network)> = site.into_iter().collect();
-        sorted.sort_by_key(|(_, s)| (!s.connected, -s.signal));
-        for (ssid, s) in sorted.into_iter().take(10) {
+        for s in site.into_iter().take(10) {
+            let ssid = s.ssid.clone();
             let right = format!(
                 "{}{}{} %",
                 if s.connected { "\u{f00c}  " } else { "" },
