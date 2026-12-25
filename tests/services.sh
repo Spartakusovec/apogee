@@ -85,6 +85,31 @@ send settings wifi; sleep 2; check "settings wifi" "Connected network" "Home" "O
 send settings bluetooth; sleep 2; check "settings bluetooth" "WH-1000XM4" "Headphones"; shot settings-bluetooth
 send settings power; sleep 2; check "settings power" "42 %"; shot settings-power
 
+# low battery while a fullscreen window (a video) is open: the warning must be above it
+set_battery() {   # <percent> <state: 1 charging, 2 discharging>
+    gdbus call --system --dest org.freedesktop.UPower --object-path /org/freedesktop/UPower/devices/BAT1 \
+        --method org.freedesktop.DBus.Mock.UpdateProperties org.freedesktop.UPower.Device "{'Percentage': <$1.0>, 'State': <uint32 $2>}" >/dev/null
+    sleep 1.5
+}
+# a piece of the screen inside the bubble: if it differs from the bare window, the bubble is above it
+corner() { grim -g "1650,60 200x20" -t ppm - | md5sum; }
+expect_bubble() {   # <what> <above|hidden> [text]
+    local seen=hidden; [ "$(corner)" != "$BARE" ] && seen=above
+    if [ "$seen" != "$2" ]; then echo "  FAIL $1: the bubble is $seen, expected $2"
+    elif [ -n "${3:-}" ] && ! texts | grep -qF "$3"; then echo "  FAIL $1: missing \"$3\""
+    else echo "  ok    $1"; fi
+}
+python3 -I "$SRC/tests/tools/window.py" "Video" >/dev/null 2>&1 & VIDEOPID=$!
+sleep 1.5; swaymsg '[title="^Video$"] focus, fullscreen enable' >/dev/null; sleep 0.5
+grep -q '"fullscreen_mode": 1' <<<"$(swaymsg -t get_tree)" || echo "  FAIL the test window isn't fullscreen"
+BARE=$(corner)
+notify-send -t 4000 "Ordinary"; sleep 0.5; expect_bubble "ordinary notification stays under fullscreen" hidden "Ordinary"; sleep 4.5
+set_battery 14 2; expect_bubble "15 % warning over fullscreen" above "Low battery: 14 %"; shot battery-low-fullscreen
+sleep 6; expect_bubble "15 % warning stays" above "Low battery: 14 %"
+set_battery 7 2; expect_bubble "8 % warning over fullscreen" above "Battery almost empty: 7 %"; shot battery-empty-fullscreen
+set_battery 5 1; expect_bubble "charger closes the warning" hidden
+kill "$VIDEOPID"
+
 echo "  …    stopping NetworkManager and BlueZ"
 kill "$MOCK_networkmanager" "$MOCK_bluez5"; sleep 1
 send settings wifi; sleep 2; expect_error "settings wifi" "Couldn't read Wi-Fi networks"; shot settings-wifi-down

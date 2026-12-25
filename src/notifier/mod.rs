@@ -205,6 +205,14 @@ pub fn set_dnd(enable: bool) {
     }
 }
 
+/// Closes the bubble with this tag, if it is still shown (what it warned about is over).
+pub fn close_tagged(tag: &str) {
+    let id = HISTORY.with(|h| h.borrow().iter().rev().find(|n| n.tag.as_deref() == Some(tag)).map(|n| n.id));
+    if let Some(id) = id {
+        bubbles::close(id, Reason::App);
+    }
+}
+
 /// A notification closed (expired, closed by the user): tell the app.
 pub fn announce_close(id: u32, reason: Reason) {
     if let Some(s) = BUS.with(|s| s.borrow().clone()) {

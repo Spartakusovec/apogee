@@ -176,6 +176,7 @@ fn battery_watch() {
 
 fn battery_to_panel() {
     let Some(b) = battery() else { return };
+    crate::popups::battery::check(&b);
     let p = b.percent.round();
     let (icon, mut class) = match b.state {
         1 => ("\u{f0e7}", "charging"),

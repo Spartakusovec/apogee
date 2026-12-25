@@ -8,37 +8,61 @@ use gtk::prelude::*;
 
 use crate::common::*;
 
-/// Battery watching (checked once a minute):
-/// - warns at 15 % and 5 %, once per discharge
+/// Both warnings share a tag: the second replaces the first, and plugging in closes them.
+const TAG: &str = "apogee-battery";
+
+thread_local! {
+    /// the lowest warning already shown during this discharge
+    static NOTIFIED: Cell<i32> = const { Cell::new(100) };
+    /// the power mode before the automatic power saver
+    static MODE_BEFORE: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Battery watching (checked once a minute, and by the bar on every UPower change):
+/// - warns at 15 % and 8 %, once per discharge; critical, so that it shows over a fullscreen video
+///   and stays until it is clicked or the charger is plugged in
 /// - at 15 % turns on power saver and restores the previous mode when the charger is plugged in
 ///
 /// Milder saving on battery is done by tuned itself (balanced → balanced-battery).
 pub fn watch() {
-    let notified = Cell::new(100);
-    let before: RefCell<Option<String>> = RefCell::new(None); // the mode before the automatic power saver
-    let power = scripts().join("power-mode.sh").to_string_lossy().to_string();
-    gtk::glib::timeout_add_seconds_local(60, move || {
-        let Some(b) = battery() else { return gtk::glib::ControlFlow::Continue };
-        let percent = b.percent.round() as i32;
-        if b.state != 2 {
-            notified.set(100);
-            if let Some(mode) = before.take() {
-                background(&power, &[&mode]);
-            }
-        } else if percent <= 5 && notified.get() > 5 {
-            background("notify-send", &["-u", "critical", "-i", "battery-empty", &format!("Battery almost empty: {percent} %"), "Plug in the charger, the laptop will shut down soon."]);
-            notified.set(5);
-        } else if percent <= 15 && notified.get() > 15 {
-            background("notify-send", &["-i", "battery-low", &format!("Low battery: {percent} %"), "Power saver is on until you plug in the charger."]);
-            notified.set(15);
-            let now = mode_power();
-            if now != "power-saver" {
-                before.replace(Some(now));
-                background(&power, &["power-saver"]);
-            }
+    gtk::glib::timeout_add_seconds_local(60, || {
+        if let Some(b) = battery() {
+            check(&b);
         }
         gtk::glib::ControlFlow::Continue
     });
+}
+
+pub fn check(b: &Battery) {
+    let percent = b.percent.round() as i32;
+    if b.state != 2 {
+        if NOTIFIED.replace(100) != 100 {
+            crate::notifier::close_tagged(TAG);
+        }
+        if let Some(mode) = MODE_BEFORE.take() {
+            set_mode(&mode);
+        }
+    } else if percent <= 8 && NOTIFIED.get() > 8 {
+        NOTIFIED.set(8);
+        warn("battery-empty", &format!("Battery almost empty: {percent} %"), "Plug in the charger, the laptop will turn off soon.");
+    } else if percent <= 15 && NOTIFIED.get() > 15 {
+        NOTIFIED.set(15);
+        warn("battery-low", &format!("Low battery: {percent} %"), "Plug in the charger. Power saver is on until then.");
+        let now = mode_power();
+        if !now.is_empty() && now != "power-saver" {
+            MODE_BEFORE.set(Some(now));
+            set_mode("power-saver");
+        }
+    }
+}
+
+fn warn(icon: &str, title: &str, body: &str) {
+    let tag = format!("string:x-canonical-private-synchronous:{TAG}");
+    background("notify-send", &["-u", "critical", "-i", icon, "-h", &tag, title, body]);
+}
+
+fn set_mode(mode: &str) {
+    background(&scripts().join("power-mode.sh").to_string_lossy(), &[mode]);
 }
 
 pub fn fill(o: &Rc<Popup>) {

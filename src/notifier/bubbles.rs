@@ -1,8 +1,8 @@
 //! Notification bubbles at the top right under the bar. A click runs the default action (e.g. “Edit” for a screenshot),
 //! otherwise it closes the bubble; a right click closes it. A bubble doesn't disappear while the mouse is over it. At most five,
-//! newest on top.
+//! newest on top. While a critical one is shown, they are above fullscreen windows too.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -18,8 +18,8 @@ const ICON: i32 = 40;
 struct Bubble {
     id: u32,
     card: gtk::Box,
-    urgency: u8,
-    duration_ms: u32,
+    urgency: Cell<u8>,
+    duration_ms: Cell<u32>,
     timer: RefCell<Option<glib::SourceId>>,
 }
 
@@ -48,6 +48,16 @@ fn window() -> (gtk::Window, gtk::Box) {
     window.set_child(Some(&column));
     WINDOW.with(|o| o.replace(Some((window.clone(), column.clone()))));
     (window, column)
+}
+
+/// Sway draws the top layer under a fullscreen window (a video), the overlay layer above it. Critical
+/// notifications (battery almost empty) must be seen there, the others would only disturb.
+fn update_layer(window: &gtk::Window) {
+    let critical = BUBBLES.with(|v| v.borrow().iter().any(|b| b.urgency.get() == 2));
+    let layer = if critical { Layer::Overlay } else { Layer::Top };
+    if window.layer() != layer {
+        window.set_layer(layer);
+    }
 }
 
 pub fn is_visible(id: u32) -> bool {
@@ -130,11 +140,11 @@ fn schedule(b: &Rc<Bubble>) {
     if let Some(id) = b.timer.take() {
         id.remove();
     }
-    if b.duration_ms == 0 {
+    if b.duration_ms.get() == 0 {
         return;
     }
     let id = b.id;
-    let c = glib::timeout_add_local_once(Duration::from_millis(b.duration_ms as u64), move || {
+    let c = glib::timeout_add_local_once(Duration::from_millis(b.duration_ms.get() as u64), move || {
         if let Some(x) = BUBBLES.with(|v| v.borrow().iter().find(|x| x.id == id).cloned()) {
             x.timer.replace(None);
         }
@@ -145,9 +155,17 @@ fn schedule(b: &Rc<Bubble>) {
 
 pub fn show(n: &Notification) {
     let (window, column) = window();
-    // same id (replacement): only new content and a new time
+    // same id (replacement): only new content, urgency and a new time
     if let Some(b) = BUBBLES.with(|v| v.borrow().iter().find(|x| x.id == n.id).cloned()) {
         content(n, &b.card);
+        b.urgency.set(n.urgency);
+        b.duration_ms.set(n.duration_ms);
+        if n.urgency == 2 {
+            b.card.add_css_class("critical");
+        } else {
+            b.card.remove_css_class("critical");
+        }
+        update_layer(&window);
         schedule(&b);
         return;
     }
@@ -158,7 +176,7 @@ pub fn show(n: &Notification) {
     }
     card.set_size_request(380, -1);
     content(n, &card);
-    let b = Rc::new(Bubble { id: n.id, card: card.clone(), urgency: n.urgency, duration_ms: n.duration_ms, timer: RefCell::new(None) });
+    let b = Rc::new(Bubble { id: n.id, card: card.clone(), urgency: Cell::new(n.urgency), duration_ms: Cell::new(n.duration_ms), timer: RefCell::new(None) });
 
     let (id, has_default) = (n.id, n.action.iter().any(|(k, _)| k == "default"));
     let click = gtk::GestureClick::new();
@@ -201,6 +219,7 @@ pub fn show(n: &Notification) {
         close(id, Reason::Expired);
     }
     window.set_default_size(1, 1);
+    update_layer(&window);
     window.set_visible(true);
 }
 
@@ -218,6 +237,7 @@ pub fn close(id: u32, reason: Reason) {
     }
     if let Some((window, column)) = WINDOW.with(|o| o.borrow().clone()) {
         column.remove(&b.card);
+        update_layer(&window);
         if column.first_child().is_none() {
             window.set_visible(false);
             crate::common::return_memory();
@@ -230,7 +250,7 @@ pub fn close(id: u32, reason: Reason) {
 
 /// Do Not Disturb: close all bubbles except critical ones.
 pub fn hide_non_critical() {
-    let id: Vec<u32> = BUBBLES.with(|v| v.borrow().iter().filter(|x| x.urgency != 2).map(|x| x.id).collect());
+    let id: Vec<u32> = BUBBLES.with(|v| v.borrow().iter().filter(|x| x.urgency.get() != 2).map(|x| x.id).collect());
     for i in id {
         close(i, Reason::Closed);
     }

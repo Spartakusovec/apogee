@@ -1,7 +1,7 @@
 //! Popups under the bar. At most one is open: the same command closes it, another replaces it.
 
 mod updates;
-mod battery;
+pub mod battery;
 mod bluetooth;
 pub mod brightness;
 mod calendar;
